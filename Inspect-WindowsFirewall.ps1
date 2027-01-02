@@ -204,32 +204,23 @@ $activeTunnelCount = Invoke-LocalFirewallProbe 'Active tunnel adapters' {
 }
 
 $managedGuardRules = Invoke-LocalFirewallProbe 'PersistentStore managed guard rules' {
-    $lanEnabled = 0
-    $lanDisabled = 0
-    $ksEnabled = 0
-    $ksDisabled = 0
-    try {
-        Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction Stop |
-            Where-Object { $_.Group -in @('CPPEK-LanDnsGuard-v1', 'CPPEK-KillSwitch-v1') } |
-            ForEach-Object {
-                $isOn = ([string]$_.Enabled -eq 'True')
-                if ($_.Group -eq 'CPPEK-LanDnsGuard-v1') {
-                    if ($isOn) { $lanEnabled += 1 } else { $lanDisabled += 1 }
-                } else {
-                    if ($isOn) { $ksEnabled += 1 } else { $ksDisabled += 1 }
-                }
+    $states = @(
+        try {
+            Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction Stop |
+                Where-Object { $_.Group -in @('CPPEK-LanDnsGuard-v1', 'CPPEK-KillSwitch-v1') } |
+                ForEach-Object { "$($_.Group) $([string]$_.Enabled -eq 'True')" }
+        } catch {
+            if ($_.CategoryInfo.Category -ne [System.Management.Automation.ErrorCategory]::ObjectNotFound -or
+                $_.FullyQualifiedErrorId -notin @('CmdletizationQuery_NotFound,Get-NetFirewallRule')) {
+                throw
             }
-    } catch {
-        if ($_.CategoryInfo.Category -ne [System.Management.Automation.ErrorCategory]::ObjectNotFound -or
-            $_.FullyQualifiedErrorId -notin @('CmdletizationQuery_NotFound,Get-NetFirewallRule')) {
-            throw
         }
-    }
+    )
     [pscustomobject]@{
-        LanDnsGuardEnabled  = $lanEnabled
-        LanDnsGuardDisabled = $lanDisabled
-        KillSwitchEnabled   = $ksEnabled
-        KillSwitchDisabled  = $ksDisabled
+        LanDnsGuardEnabled  = @($states -eq 'CPPEK-LanDnsGuard-v1 True').Count
+        LanDnsGuardDisabled = @($states -eq 'CPPEK-LanDnsGuard-v1 False').Count
+        KillSwitchEnabled   = @($states -eq 'CPPEK-KillSwitch-v1 True').Count
+        KillSwitchDisabled  = @($states -eq 'CPPEK-KillSwitch-v1 False').Count
     }
 }
 
@@ -259,32 +250,21 @@ $ncsiState = Invoke-LocalFirewallProbe 'NCSI active probing configuration' {
     }
 }
 
-$wlan4003 = & {
+$wlan4003 = [pscustomobject]@{
+    Status        = 'observed'
+    LookbackHours = 24
+    Last24hCount  = 0
+    Truncated     = $false
+}
+try {
     $since = [datetime]::UtcNow.AddHours(-24)
-    try {
-        $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-WLAN-AutoConfig/Operational'; Id = 4003; StartTime = $since } -MaxEvents 201 -ErrorAction Stop)
-        [pscustomobject]@{
-            Status        = 'observed'
-            LookbackHours = 24
-            Last24hCount  = $events.Count
-            Truncated     = ($events.Count -gt 200)
-        }
-    } catch {
-        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
-            [pscustomobject]@{
-                Status        = 'observed'
-                LookbackHours = 24
-                Last24hCount  = 0
-                Truncated     = $false
-            }
-        } else {
-            [pscustomobject]@{
-                Status        = 'unavailable'
-                LookbackHours = 24
-                Last24hCount  = $null
-                Truncated     = $null
-            }
-        }
+    $wlan4003.Last24hCount = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-WLAN-AutoConfig/Operational'; Id = 4003; StartTime = $since } -MaxEvents 201 -ErrorAction Stop).Count
+    $wlan4003.Truncated = $wlan4003.Last24hCount -gt 200
+} catch {
+    if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') {
+        $wlan4003.Status = 'unavailable'
+        $wlan4003.Last24hCount = $null
+        $wlan4003.Truncated = $null
     }
 }
 
@@ -294,7 +274,7 @@ if ($null -ne $outboundRules -and $outboundRules.Port53OutboundBlockCount -gt 0 
 if ($null -ne $ncsiState -and $ncsiState.CaptivePortalDetectionLikelyEnabled -eq $false) {
     $warnings.Add('Windows NCSI active probing is disabled (EnableActiveProbing=0 or policy NoActiveProbe=1); captive-portal detection on public Wi-Fi may fail. Prefer Watch-WindowsTunnelGuard.ps1 grace periods over disabling NCSI.')
 }
-if ($null -ne $wlan4003 -and $wlan4003.Status -eq 'observed' -and $wlan4003.Last24hCount -gt 0) {
+if ($wlan4003.Last24hCount -gt 0) {
     $warnings.Add("Observed $($wlan4003.Last24hCount) WLAN AutoConfig Event 4003 driver reset(s) in the last 24h; static physical-NIC DNS/firewall blocks during Wi-Fi switch or wake can trigger resets. Consider Watch-WindowsTunnelGuard.ps1.")
 }
 

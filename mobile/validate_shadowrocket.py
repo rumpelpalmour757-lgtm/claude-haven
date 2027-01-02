@@ -1,16 +1,14 @@
 """Check the bundled Shadowrocket template's tunnel-capturing local-only policy."""
 
 import argparse
-import os
 from pathlib import Path
-import stat
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from config_snapshot import SnapshotError, checked_stat, local_path
+from config_snapshot import SnapshotError, read_named_file
 
 
 REQUIRED_GENERAL_SETTINGS = {
@@ -118,24 +116,7 @@ def validate(content: str) -> int:
 
 
 def read_safe_profile(path: Path) -> str:
-    raw_local = local_path(path)
-    checked_stat(raw_local)
-    resolved_parent = local_path(raw_local.parent.resolve())
-    safe_path = resolved_parent / raw_local.name
-    info = checked_stat(safe_path)
-    if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024:
-        raise ValueError("profile must be a regular local file under 1 MiB")
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(safe_path, flags)
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ValueError("profile is not a regular file")
-        with os.fdopen(fd, "rb") as stream:
-            fd = -1
-            return stream.read(1024 * 1024 + 1).decode("utf-8-sig")
-    finally:
-        if fd >= 0:
-            os.close(fd)
+    return read_named_file(path, 1024 * 1024, "profile must be a regular local file under 1 MiB").decode("utf-8-sig")
 
 
 def main() -> int:

@@ -805,28 +805,6 @@ def _analyze_login_events(raw_events, burst_window_minutes=BURST_WINDOW_MINUTES)
             "comparable": ip_alias != "unknown" and UNKNOWN_LABEL not in (os_key, browser_key),
         })
 
-    parsed.sort(key=lambda item: item["ts"])
-    if not parsed:
-        return {
-            "eventCount": 0,
-            "spanDays": None,
-            "firstTimestampUtc": None,
-            "lastTimestampUtc": None,
-            "distinctIpCount": 0,
-            "distinctSubnetCount": 0,
-            "countries": [],
-            "osFamilies": [],
-            "distinctOsCount": 0,
-            "clientPairs": [],
-            "methods": {},
-            "mobileNativeEventCount": 0,
-            "clientUndeterminedEventCount": 0,
-            "burstWindowMinutes": burst_window_minutes,
-            "peakBurst": None,
-            "burstIncomparableEventCount": 0,
-            "redactedTimeline": [],
-        }
-
     # Pick the window to report: one that meets the switching threshold if there is any, then the
     # one with most logins, breaking ties by distinct clients + IPs.
     window = timedelta(minutes=burst_window_minutes)
@@ -867,7 +845,10 @@ def _analyze_login_events(raw_events, burst_window_minutes=BURST_WINDOW_MINUTES)
                 "clientPairs": sorted({f"{ev['osFamily']}/{ev['browserFamily']}" for ev in slice_events}),
             })
 
-    span_days = round((parsed[-1]["ts"] - parsed[0]["ts"]).total_seconds() / 86400.0, 2)
+    first = last = span_days = None
+    if parsed:
+        first, last = parsed[0]["timestampUtc"], parsed[-1]["timestampUtc"]
+        span_days = round((parsed[-1]["ts"] - parsed[0]["ts"]).total_seconds() / 86400.0, 2)
     countries = sorted({ev["country"] for ev in parsed if ev["country"] != "UNKNOWN"})
     os_families = sorted({ev["osFamily"] for ev in parsed if ev["osFamily"] != "unknown"})
     client_pairs = sorted({f"{ev['osFamily']}/{ev['browserFamily']}" for ev in parsed})
@@ -890,8 +871,8 @@ def _analyze_login_events(raw_events, burst_window_minutes=BURST_WINDOW_MINUTES)
     return {
         "eventCount": len(parsed),
         "spanDays": span_days,
-        "firstTimestampUtc": parsed[0]["timestampUtc"],
-        "lastTimestampUtc": parsed[-1]["timestampUtc"],
+        "firstTimestampUtc": first,
+        "lastTimestampUtc": last,
         "distinctIpCount": len(ip_aliases),
         "distinctSubnetCount": len(subnet_aliases),
         "countries": countries,
@@ -921,33 +902,18 @@ def _analyze_time_spent(rows, ref_utc: datetime | None, countries: list[str]):
         valid.append((day, int(numbers[0]), int(numbers[1])))
 
     reference = ref_utc.strftime("%Y-%m-%dT%H:%M:%SZ") if ref_utc else None
-    if not valid:
-        return {
-            "daysRecorded": 0,
-            "totalSeconds": 0,
-            "unfocusedSeconds": 0,
-            "unfocusedRatio": None,
-            "minLocalDate": None,
-            "maxLocalDate": None,
-            "referenceUtc": reference,
-            "referenceStatus": "usable" if ref_utc else "missing",
-            "aheadOfUtcDetected": False,
-            "minImpliedUtcOffsetHours": None,
-            "conflictsWithLoginCountries": False,
-        }
-
     valid.sort(key=lambda item: item[0])
     total_sec = sum(x[1] for x in valid)
     unfocused_sec = sum(x[2] for x in valid)
     ratio = round(unfocused_sec / total_sec, 3) if total_sec > 0 else None
-    max_date = valid[-1][0]
+    min_date, max_date = (valid[0][0], valid[-1][0]) if valid else (None, None)
 
     ahead_of_utc = False
     min_implied_offset = None
     conflicts_country = False
     reference_status = "missing" if ref_utc is None else "usable"
 
-    if ref_utc is not None and max_date > ref_utc.date():
+    if valid and ref_utc is not None and max_date > ref_utc.date():
         # For local date to already be max_date at ref_utc, offset must push
         # ref_utc past midnight into max_date: (max_date 00:00Z - ref_utc).
         midnight_target = datetime(max_date.year, max_date.month, max_date.day, tzinfo=timezone.utc)
@@ -971,14 +937,18 @@ def _analyze_time_spent(rows, ref_utc: datetime | None, countries: list[str]):
         "totalSeconds": total_sec,
         "unfocusedSeconds": unfocused_sec,
         "unfocusedRatio": ratio,
-        "minLocalDate": valid[0][0].isoformat(),
-        "maxLocalDate": max_date.isoformat(),
+        "minLocalDate": min_date.isoformat() if valid else None,
+        "maxLocalDate": max_date.isoformat() if valid else None,
         "referenceUtc": reference,
         "referenceStatus": reference_status,
         "aheadOfUtcDetected": ahead_of_utc,
         "minImpliedUtcOffsetHours": min_implied_offset,
         "conflictsWithLoginCountries": conflicts_country,
     }
+
+
+def _export_check(check_id, title, status, detail):
+    return {"id": check_id, "title": title, "status": status, "evidenceTier": "observed_export", "detail": detail}
 
 
 def audit_export_paths(paths, burst_window_minutes=BURST_WINDOW_MINUTES):
@@ -1051,13 +1021,8 @@ def audit_export_paths(paths, burst_window_minutes=BURST_WINDOW_MINUTES):
             f"未在已记录的 {time_spent['daysRecorded']} 天 time_spent 日期（最晚 {time_spent['maxLocalDate']}）"
             "中观察到超前于参考 UTC 的跨日矛盾；仍无法证明浏览器/系统时区与出口完全一致。"
         )
-    checks.append({
-        "id": "timezone_date_split",
-        "title": "客户端本地日期与出口时区一致性",
-        "status": tz_status,
-        "evidenceTier": "observed_export",
-        "detail": tz_detail,
-    })
+    checks.append(_export_check(
+        "timezone_date_split", "客户端本地日期与出口时区一致性", tz_status, tz_detail))
 
     # 2. Rapid multi-client / multi-IP switching
     burst = login["peakBurst"]
@@ -1071,7 +1036,6 @@ def audit_export_paths(paths, burst_window_minutes=BURST_WINDOW_MINUTES):
         lifetime_os_flag = (
             not login_missing
             and login["distinctOsCount"] >= 3
-            and login["spanDays"] is not None
             and login["spanDays"] <= 14.0
         )
         if burst_flag or lifetime_os_flag:
@@ -1098,13 +1062,8 @@ def audit_export_paths(paths, burst_window_minutes=BURST_WINDOW_MINUTES):
                 f"共 {login['eventCount']} 次登录，{burst_window_minutes} 分钟内峰值 {burst['eventCount']} 次，"
                 f"未触发短时高频多端/多 IP 切换阈值。"
             )
-    checks.append({
-        "id": "rapid_multi_client_switch",
-        "title": "短时多端 / 多系统 / 多出口切换",
-        "status": sw_status,
-        "evidenceTier": "observed_export",
-        "detail": sw_detail,
-    })
+    checks.append(_export_check(
+        "rapid_multi_client_switch", "短时多端 / 多系统 / 多出口切换", sw_status, sw_detail))
 
     # 3. Mobile native client surface
     if login["eventCount"] == 0:
@@ -1125,13 +1084,8 @@ def audit_export_paths(paths, burst_window_minutes=BURST_WINDOW_MINUTES):
     else:
         mob_status = "no_signal"
         mob_detail = "已记录登录中未观察到原生移动端（iOS / Android）客户端条目。"
-    checks.append({
-        "id": "mobile_native_exposure",
-        "title": "原生移动端客户端介入",
-        "status": mob_status,
-        "evidenceTier": "observed_export",
-        "detail": mob_detail,
-    })
+    checks.append(_export_check(
+        "mobile_native_exposure", "原生移动端客户端介入", mob_status, mob_detail))
 
     # 4. Account baseline fragility
     # Each note needs the whole of its own input: a partial login history would look short.
@@ -1166,13 +1120,8 @@ def audit_export_paths(paths, burst_window_minutes=BURST_WINDOW_MINUTES):
     else:
         base_status = "no_signal"
         base_detail = "账号基础字段未见明显薄弱基线信号。"
-    checks.append({
-        "id": "account_baseline_profile",
-        "title": "账号基础基线（手机验证 / 账龄 / 活跃形态）",
-        "status": base_status,
-        "evidenceTier": "observed_export",
-        "detail": base_detail,
-    })
+    checks.append(_export_check(
+        "account_baseline_profile", "账号基础基线（手机验证 / 账龄 / 活跃形态）", base_status, base_detail))
 
     # 5. External blind spot (always unknown — consistent with environment_report.py)
     checks.append({
@@ -1187,9 +1136,8 @@ def audit_export_paths(paths, burst_window_minutes=BURST_WINDOW_MINUTES):
     })
 
     counts = {
-        "signal": sum(1 for c in checks if c["status"] == "signal"),
-        "no_signal": sum(1 for c in checks if c["status"] == "no_signal"),
-        "unknown": sum(1 for c in checks if c["status"] == "unknown"),
+        status: sum(1 for check in checks if check["status"] == status)
+        for status in ("signal", "no_signal", "unknown")
     }
 
     return {

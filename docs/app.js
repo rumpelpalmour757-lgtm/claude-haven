@@ -59,13 +59,21 @@
 
   const CLAUDE_ECOSYSTEM_DOMAINS = ECOSYSTEM_ITEMS.map((item) => item.rule);
 
-  function buildRoutingRules(opts) {
-    const externalFirstXray = Boolean(opts.externalFirstXray);
-    const globalProxy = Boolean(opts.globalProxy);
-    const claudeEcosystem = Boolean(opts.claudeEcosystem);
+  // claudeEcosystem 没填时的默认值：v2rayN 规则是 false，其他格式是 true，与 build_routing.py 一致。
+  function routingMode(opts, ecosystemDefault) {
+    const { externalFirstXray, globalProxy, claudeEcosystem = ecosystemDefault } = opts;
     if (externalFirstXray && globalProxy) {
       throw new Error("externalFirstXray 与 globalProxy 不能同时启用");
     }
+    return {
+      externalFirstXray: Boolean(externalFirstXray),
+      globalProxy: Boolean(globalProxy),
+      claudeEcosystem: Boolean(claudeEcosystem)
+    };
+  }
+
+  function buildRoutingRules(opts) {
+    const { externalFirstXray, globalProxy, claudeEcosystem } = routingMode(opts, false);
     const rules = [];
     if (claudeEcosystem) {
       rules.push(
@@ -114,12 +122,7 @@
   }
 
   function buildV2rayngRules(opts) {
-    const externalFirstXray = Boolean(opts.externalFirstXray);
-    const globalProxy = Boolean(opts.globalProxy);
-    const claudeEcosystem = opts.claudeEcosystem === undefined ? true : Boolean(opts.claudeEcosystem);
-    if (externalFirstXray && globalProxy) {
-      throw new Error("externalFirstXray 与 globalProxy 不能同时启用");
-    }
+    const { externalFirstXray, globalProxy, claudeEcosystem } = routingMode(opts, true);
     const rules = [];
     if (claudeEcosystem) {
       rules.push(
@@ -149,13 +152,8 @@
   }
 
   function buildClashYaml(opts) {
-    const externalFirstXray = Boolean(opts.externalFirstXray);
-    const globalProxy = Boolean(opts.globalProxy);
-    const claudeEcosystem = opts.claudeEcosystem === undefined ? true : Boolean(opts.claudeEcosystem);
+    const { externalFirstXray, globalProxy, claudeEcosystem } = routingMode(opts, true);
     const proxyGroup = opts.proxyGroup || "PROXY";
-    if (externalFirstXray && globalProxy) {
-      throw new Error("externalFirstXray 与 globalProxy 不能同时启用");
-    }
     const { domains, keywords } = splitEcosystemEntries();
     const mode = globalProxy ? "global" : (externalFirstXray ? "external-first" : "split-cn");
     const lines = [
@@ -188,12 +186,7 @@
   }
 
   function buildSingboxRoute(opts) {
-    const externalFirstXray = Boolean(opts.externalFirstXray);
-    const globalProxy = Boolean(opts.globalProxy);
-    const claudeEcosystem = opts.claudeEcosystem === undefined ? true : Boolean(opts.claudeEcosystem);
-    if (externalFirstXray && globalProxy) {
-      throw new Error("externalFirstXray 与 globalProxy 不能同时启用");
-    }
+    const { externalFirstXray, globalProxy, claudeEcosystem } = routingMode(opts, true);
     const { domains, keywords } = splitEcosystemEntries();
     const rules = [];
     if (claudeEcosystem) {
@@ -203,12 +196,7 @@
     // 阻断规则要排在 sniff 之前，否则识别出的 Claude 域名会先命中代理，绕过 IPv6 阻断。
     rules.push({ action: "sniff" });
     if (claudeEcosystem) {
-      const ecoRule = { domain_suffix: domains };
-      if (keywords.length) {
-        ecoRule.domain_keyword = keywords;
-      }
-      ecoRule.outbound = "proxy";
-      rules.push(ecoRule);
+      rules.push({ domain_suffix: domains, domain_keyword: keywords, outbound: "proxy" });
       rules.push({ ip_cidr: [...ANTHROPIC_IPV4_CIDRS], outbound: "proxy" });
     }
     rules.push({ domain_suffix: ["lan", "local", "localhost", "home.arpa"], outbound: "direct" });
@@ -257,6 +245,19 @@
     ["ExceptionProtoAH", "51"],
     ["ExceptionProtoSCTP", "132"]
   ];
+  const RFC1918_RANGES = [["10.0.0.0", 8], ["172.16.0.0", 12], ["192.168.0.0", 16]];
+  // 文档示例段允许填写，页面只给出提示，所以不放进下面的拒绝列表。
+  const DOC_SAMPLE_RANGES = [["192.0.2.0", 24], ["198.51.100.0", 24], ["203.0.113.0", 24]];
+  const DISALLOWED_UPSTREAM_RANGES = [
+    ["0.0.0.0", 8],
+    ["100.64.0.0", 10],
+    ["127.0.0.0", 8],
+    ["169.254.0.0", 16],
+    ["192.0.0.0", 24],
+    ["198.18.0.0", 15],
+    ["224.0.0.0", 4],
+    ["240.0.0.0", 4]
+  ];
   // Python 的 str.isprintable() 判为不可打印的字符：控制、格式、代理、私用、未分配、行/段分隔符，以及普通空格以外的空白。
   const NON_PRINTABLE = /[\p{C}\p{Zl}\p{Zp}]|(?! )\p{Zs}/u;
   // PowerShell 把这几种弯单引号也当作单引号，放进生成的命令会弄乱引号，所以网页直接拒绝。
@@ -274,7 +275,7 @@
         return null;
       }
       const octet = Number(parts[i]);
-      if (octet < 0 || octet > 255) {
+      if (octet > 255) {
         return null;
       }
       value = (value * 256) + octet;
@@ -293,41 +294,12 @@
 
   function inCidr(ipInt, baseStr, prefixLen) {
     const base = parseIpv4(baseStr);
-    const mask = prefixLen === 0 ? 0 : ((0xffffffff << (32 - prefixLen)) >>> 0);
+    const mask = (0xffffffff << (32 - prefixLen)) >>> 0;
     return ((ipInt & mask) >>> 0) === ((base & mask) >>> 0);
   }
 
-  function isPrivateRfc1918(ipInt) {
-    return (
-      inCidr(ipInt, "10.0.0.0", 8) ||
-      inCidr(ipInt, "172.16.0.0", 12) ||
-      inCidr(ipInt, "192.168.0.0", 16)
-    );
-  }
-
-  function isDisallowedUpstream(ipInt) {
-    const specialNonGlobal = [
-      ["0.0.0.0", 8],
-      ["100.64.0.0", 10],
-      ["127.0.0.0", 8],
-      ["169.254.0.0", 16],
-      ["192.0.0.0", 24],
-      ["192.0.2.0", 24],
-      ["198.18.0.0", 15],
-      ["198.51.100.0", 24],
-      ["203.0.113.0", 24],
-      ["224.0.0.0", 4],
-      ["240.0.0.0", 4]
-    ];
-    if (isPrivateRfc1918(ipInt)) {
-      return false;
-    }
-    for (let i = 0; i < specialNonGlobal.length; i += 1) {
-      if (inCidr(ipInt, specialNonGlobal[i][0], specialNonGlobal[i][1])) {
-        return true;
-      }
-    }
-    return false;
+  function inRanges(ipInt, ranges) {
+    return ranges.some(([base, prefixLen]) => inCidr(ipInt, base, prefixLen));
   }
 
   function complementRanges(start, end, exclusions) {
@@ -406,12 +378,7 @@
     if (upstreamInt === null) {
       return { error: "代理上游地址不是有效的字面 IPv4 地址。" };
     }
-    const isDocSample = (
-      inCidr(upstreamInt, "192.0.2.0", 24) ||
-      inCidr(upstreamInt, "198.51.100.0", 24) ||
-      inCidr(upstreamInt, "203.0.113.0", 24)
-    );
-    if (isDisallowedUpstream(upstreamInt) && !isDocSample) {
+    if (inRanges(upstreamInt, DISALLOWED_UPSTREAM_RANGES)) {
       return { error: "上游地址必须是公网单播或 RFC 1918 私网 IPv4（拒绝回环、组播、链路本地与保留段）。" };
     }
     const port = Number(input.port);
@@ -428,7 +395,7 @@
       if (dInt === null) {
         return { error: "DHCP 服务器地址不是合法 IPv4：" + dhcpRaw[i] };
       }
-      if (!isPrivateRfc1918(dInt)) {
+      if (!inRanges(dInt, RFC1918_RANGES)) {
         return { error: "DHCP 服务器地址必须是 RFC 1918 私有 IPv4（10.x / 172.16-31.x / 192.168.x）：" + dhcpRaw[i] };
       }
       if (dInt === upstreamInt) {
@@ -471,7 +438,7 @@
       protocol: proto,
       dhcpServers: dhcpServerInts.map(intToIpv4),
       dhcpMissingWarning: Boolean(input.usesDhcp) && dhcpServerInts.length === 0,
-      docSampleNotice: isDocSample,
+      docSampleNotice: inRanges(upstreamInt, DOC_SAMPLE_RANGES),
       ipv4BlockedRanges: ipv4Other,
       ruleCount: rules.length,
       previewJson: {
@@ -705,14 +672,13 @@
   const MATCH_LABELS = { exact: "直接匹配", parent: "上级域覆盖", keyword: "关键词匹配", unlisted: "未单列" };
 
   function auditBundledDomains() {
-    const domains = new Set(CLAUDE_ECOSYSTEM_DOMAINS.filter(r => r.startsWith("domain:")).map(r => r.slice(7)));
-    const keywords = CLAUDE_ECOSYSTEM_DOMAINS.filter(r => r.startsWith("keyword:")).map(r => r.slice(8));
+    const { domains, keywords } = splitEcosystemEntries();
     const hosts = [];
     for (const [group, names] of Object.entries(AUDIT_DOMAIN_GROUPS)) {
       for (const host of names) {
         let match = "unlisted";
-        if (domains.has(host)) match = "exact";
-        else if ([...domains].some(domain => host.endsWith("." + domain))) match = "parent";
+        if (domains.includes(host)) match = "exact";
+        else if (domains.some(domain => host.endsWith("." + domain))) match = "parent";
         else if (keywords.some(word => host.includes(word))) match = "keyword";
         hosts.push({host, group, match});
       }
@@ -904,6 +870,20 @@
     }
   }
 
+  // 画一排单选按钮。items 是 [值, 按钮里的 HTML]；onSelect 要更新状态并重画，重画后焦点回到点过的按钮。
+  function renderChoices(container, attr, items, current, onSelect, className = "chip") {
+    container.innerHTML = items.map(([value, html]) => (
+      `<button type="button" class="${className} ${value === current ? "active" : ""}" ${attr}="${escapeHtml(value)}" aria-pressed="${value === current}">${html}</button>`
+    )).join("");
+    container.querySelectorAll("button").forEach((btn, index) => {
+      const value = items[index][0];
+      btn.addEventListener("click", () => {
+        onSelect(value);
+        restoreFocus(container, "[" + attr + '="' + value + '"]');
+      });
+    });
+  }
+
   // 导出文件名和标题用本地日期，不用 UTC 日期。
   function localDateStamp() {
     const now = new Date();
@@ -968,15 +948,9 @@
     const chips = document.getElementById("platformChips");
     const detail = document.getElementById("platformDetail");
     if (!chips || !detail) return;
-    chips.innerHTML = PLATFORMS.map((p) => (
-      `<button type="button" class="chip ${p.id === activePlatform ? "active" : ""}" data-platform="${p.id}" aria-pressed="${p.id === activePlatform}">${escapeHtml(p.label)}</button>`
-    )).join("");
-    chips.querySelectorAll(".chip").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activePlatform = btn.dataset.platform;
-        renderPlatforms();
-        restoreFocus(chips, '[data-platform="' + activePlatform + '"]');
-      });
+    renderChoices(chips, "data-platform", PLATFORMS.map((p) => [p.id, escapeHtml(p.label)]), activePlatform, (id) => {
+      activePlatform = id;
+      renderPlatforms();
     });
 
     const cur = PLATFORMS.find((p) => p.id === activePlatform) || PLATFORMS[0];
@@ -1015,19 +989,11 @@
     const list = document.getElementById("layerList");
     const detail = document.getElementById("layerDetail");
     if (!list || !detail) return;
-    list.innerHTML = LAYERS.map((l) => `
-      <button type="button" class="layer-card ${l.num === activeLayer ? "active" : ""}" data-layer="${l.num}" aria-pressed="${l.num === activeLayer}">
-        <span class="layer-num">${l.num}</span>
-        <strong>${escapeHtml(l.title)}</strong>
-      </button>
-    `).join("");
-    list.querySelectorAll(".layer-card").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeLayer = Number(btn.dataset.layer);
-        renderLayers();
-        restoreFocus(list, '[data-layer="' + activeLayer + '"]');
-      });
-    });
+    const choices = LAYERS.map((l) => [l.num, `<span class="layer-num">${l.num}</span> <strong>${escapeHtml(l.title)}</strong>`]);
+    renderChoices(list, "data-layer", choices, activeLayer, (num) => {
+      activeLayer = num;
+      renderLayers();
+    }, "layer-card");
     const cur = LAYERS.find((l) => l.num === activeLayer) || LAYERS[0];
     detail.innerHTML = `
       <div>
@@ -1056,27 +1022,15 @@
     if (!chips || !out) return;
 
     if (clientChips) {
-      clientChips.innerHTML = ROUTING_CLIENT_FORMATS.map((fmt) => (
-        `<button type="button" class="chip ${fmt.id === activeClientFormat ? "active" : ""}" data-client-fmt="${fmt.id}" aria-pressed="${fmt.id === activeClientFormat}">${escapeHtml(fmt.label)}</button>`
-      )).join("");
-      clientChips.querySelectorAll(".chip").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          activeClientFormat = btn.dataset.clientFmt;
-          renderRouting();
-          restoreFocus(clientChips, '[data-client-fmt="' + activeClientFormat + '"]');
-        });
+      renderChoices(clientChips, "data-client-fmt", ROUTING_CLIENT_FORMATS.map((fmt) => [fmt.id, escapeHtml(fmt.label)]), activeClientFormat, (id) => {
+        activeClientFormat = id;
+        renderRouting();
       });
     }
 
-    chips.innerHTML = ROUTING_PRESETS.map((p) => (
-      `<button type="button" class="chip ${p.id === activePreset ? "active" : ""}" data-preset="${p.id}" aria-pressed="${p.id === activePreset}">${escapeHtml(p.label)}</button>`
-    )).join("");
-    chips.querySelectorAll(".chip").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activePreset = btn.dataset.preset;
-        renderRouting();
-        restoreFocus(chips, '[data-preset="' + activePreset + '"]');
-      });
+    renderChoices(chips, "data-preset", ROUTING_PRESETS.map((p) => [p.id, escapeHtml(p.label)]), activePreset, (id) => {
+      activePreset = id;
+      renderRouting();
     });
 
     const preset = ROUTING_PRESETS.find((p) => p.id === activePreset) || ROUTING_PRESETS[0];
@@ -1089,8 +1043,12 @@
 
     let badgeHtml = "";
     let extraHint = "";
-    let cliHint = preset.validateCmd;
+    let cliHint = "python3 build_routing.py export-client --format " + activeClientFormat
+      + (preset.opts.globalProxy ? " --global-proxy" : "")
+      + (preset.opts.externalFirstXray ? " --external-first-xray" : "")
+      + (preset.opts.claudeEcosystem ? "" : " --no-claude-ecosystem");
     if (activeClientFormat === "v2rayn") {
+      cliHint = preset.validateCmd;
       const rules = buildRoutingRules(preset.opts);
       const counts = { block: 0, proxy: 0, direct: 0 };
       rules.forEach((r) => { counts[r.outboundTag] = (counts[r.outboundTag] || 0) + 1; });
@@ -1105,11 +1063,9 @@
         <span class="badge badge-accent">Android 精简 ${ngRules.length} 条</span>
         <span class="badge badge-ok">${outText.length} 字节单行 JSON</span>
       `;
-      cliHint = "python3 build_routing.py export-client --format v2rayng" + (preset.opts.globalProxy ? " --global-proxy" : "") + (preset.opts.externalFirstXray ? " --external-first-xray" : "") + (preset.opts.claudeEcosystem ? "" : " --no-claude-ecosystem");
     } else if (activeClientFormat === "clash") {
       const ruleLines = outText.split("\n").filter((l) => l.startsWith("  - ")).length;
       badgeHtml = `<span class="badge badge-ok">Clash / Mihomo YAML · ${ruleLines} 条规则</span>`;
-      cliHint = "python3 build_routing.py export-client --format clash" + (preset.opts.globalProxy ? " --global-proxy" : "") + (preset.opts.externalFirstXray ? " --external-first-xray" : "") + (preset.opts.claudeEcosystem ? "" : " --no-claude-ecosystem");
     } else {
       const sb = buildSingboxRoute(preset.opts);
       const ruleFiles = (sb.route.rule_set || []).map((item) => item.path);
@@ -1117,7 +1073,6 @@
         extraHint = "启动前先把 " + ruleFiles.join("、") + " 放进 sing-box 的工作目录，缺文件会启动失败。下载地址见 README。";
       }
       badgeHtml = `<span class="badge badge-accent">Sing-box 1.11+ · ${sb.route.rules.length} 条规则 + final: proxy</span>`;
-      cliHint = "python3 build_routing.py export-client --format singbox" + (preset.opts.globalProxy ? " --global-proxy" : "") + (preset.opts.externalFirstXray ? " --external-first-xray" : "") + (preset.opts.claudeEcosystem ? "" : " --no-claude-ecosystem");
     }
 
     summary.innerHTML = `
@@ -1148,16 +1103,13 @@
     const grid = document.getElementById("domainGrid");
     if (!catChips || !grid) return;
     const cats = ["全部", "核心业务", "观测遥测", "风控验证", "支付客服", "身份核验", "Artifact CDN"];
-    catChips.innerHTML = cats.map((c) => {
+    const choices = cats.map((c) => {
       const count = c === "全部" ? ECOSYSTEM_ITEMS.length : ECOSYSTEM_ITEMS.filter((i) => i.cat === c).length;
-      return `<button type="button" class="chip ${c === activeDomainCat ? "active" : ""}" data-cat="${escapeHtml(c)}" aria-pressed="${c === activeDomainCat}">${escapeHtml(c)} (${count})</button>`;
-    }).join("");
-    catChips.querySelectorAll(".chip").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeDomainCat = btn.dataset.cat;
-        renderDomainExplorer();
-        restoreFocus(catChips, '[data-cat="' + activeDomainCat + '"]');
-      });
+      return [c, `${escapeHtml(c)} (${count})`];
+    });
+    renderChoices(catChips, "data-cat", choices, activeDomainCat, (cat) => {
+      activeDomainCat = cat;
+      renderDomainExplorer();
     });
 
     const filtered = activeDomainCat === "全部"
@@ -1248,10 +1200,6 @@
     const badge = document.getElementById("ksRuleCountBadge");
     const planOut = document.getElementById("ksPlanOutput");
     const cmdOut = document.getElementById("ksCmdOutput");
-    const lanOut = document.getElementById("lanDnsCmdOutput");
-    const ksRemoveOut = document.getElementById("ksRemoveCmdOutput");
-    const lanRemoveOut = document.getElementById("lanDnsRemoveCmdOutput");
-    const watchOut = document.getElementById("watchCmdOutput");
 
     const res = computeKillSwitchPlan({
       interfaces: ifaces,
@@ -1263,29 +1211,20 @@
     });
 
     const cmds = buildPlannerCommands(res);
-    lanOut.textContent = cmds.lanCmd;
-    document.getElementById("copyLanDnsCmdBtn").onclick = () => copyText(cmds.lanCmd, "已复制 LAN DNS Guard 预览与安装命令");
-    if (lanRemoveOut) {
-      lanRemoveOut.textContent = cmds.lanRemoveCmd;
-    }
-    const copyLanRemove = document.getElementById("copyLanDnsRemoveBtn");
-    if (copyLanRemove) {
-      copyLanRemove.onclick = () => copyText(cmds.lanRemoveCmd, "已复制 LAN DNS Guard 卸载命令");
-    }
-    if (ksRemoveOut) {
-      ksRemoveOut.textContent = cmds.ksRemoveCmd;
-    }
-    const copyKsRemove = document.getElementById("copyKsRemoveBtn");
-    if (copyKsRemove) {
-      copyKsRemove.onclick = () => copyText(cmds.ksRemoveCmd, "已复制断网开关卸载命令");
-    }
-    if (watchOut) {
-      watchOut.textContent = cmds.watchCmd;
-    }
-    const copyWatch = document.getElementById("copyWatchCmdBtn");
-    if (copyWatch) {
-      copyWatch.onclick = () => copyText(cmds.watchCmd, "已复制任意 Wi-Fi 自适应联动与挂起恢复命令");
-    }
+    // 浏览器可能缓存了较旧的 index.html，缺少的元素直接跳过，不让页面报错。
+    [
+      [document.getElementById("lanDnsCmdOutput"), document.getElementById("copyLanDnsCmdBtn"),
+        cmds.lanCmd, "已复制 LAN DNS Guard 预览与安装命令"],
+      [document.getElementById("lanDnsRemoveCmdOutput"), document.getElementById("copyLanDnsRemoveBtn"),
+        cmds.lanRemoveCmd, "已复制 LAN DNS Guard 卸载命令"],
+      [document.getElementById("ksRemoveCmdOutput"), document.getElementById("copyKsRemoveBtn"),
+        cmds.ksRemoveCmd, "已复制断网开关卸载命令"],
+      [document.getElementById("watchCmdOutput"), document.getElementById("copyWatchCmdBtn"),
+        cmds.watchCmd, "已复制任意 Wi-Fi 自适应联动与挂起恢复命令"]
+    ].forEach(([output, button, text, message]) => {
+      if (output) output.textContent = text;
+      if (button) button.onclick = () => copyText(text, message);
+    });
 
     if (res.error) {
       alertBox.innerHTML = `<div class="callout callout-danger"><strong>输入校验未通过：</strong>${escapeHtml(res.error)}</div>`;
@@ -1331,17 +1270,14 @@
     if (!catChips || !container) return;
 
     const cats = ["全部", "Windows 网络与防火墙", "浏览器与客户端边界", "移动端 Android & iOS", "备份与应急验证"];
-    catChips.innerHTML = cats.map((c) => {
+    const choices = cats.map((c) => {
       const list = c === "全部" ? CHECKLIST_ITEMS : CHECKLIST_ITEMS.filter((i) => i.cat === c);
       const done = list.filter((i) => checklistState[i.id]).length;
-      return `<button type="button" class="chip ${c === activeCheckCat ? "active" : ""}" data-cat="${escapeHtml(c)}" aria-pressed="${c === activeCheckCat}">${escapeHtml(c)} (${done}/${list.length})</button>`;
-    }).join("");
-    catChips.querySelectorAll(".chip").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeCheckCat = btn.dataset.cat;
-        renderChecklist();
-        restoreFocus(catChips, '[data-cat="' + activeCheckCat + '"]');
-      });
+      return [c, `${escapeHtml(c)} (${done}/${list.length})`];
+    });
+    renderChoices(catChips, "data-cat", choices, activeCheckCat, (cat) => {
+      activeCheckCat = cat;
+      renderChecklist();
     });
 
     const totalDone = CHECKLIST_ITEMS.filter((i) => checklistState[i.id]).length;

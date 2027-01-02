@@ -11,7 +11,6 @@ import platform
 import stat
 import subprocess
 import sys
-import tempfile
 
 import audit_client_boundary
 import live_network
@@ -113,15 +112,55 @@ def _collect_client_boundary(system, config_dir=None, project_dir=None):
     return {"status": "collected", "data": data}
 
 
-def _make_check(check_id, category, title, status, evidence_tier, detail):
+# Check id: (category, title, usual evidence tier).
+CHECKS = {
+    "network_collector": ("network", "Local network evidence collection", "observed_local"),
+    "routing_and_ipv6_surface": ("network", "Default route and IPv6 surface", "observed_local"),
+    "system_dns_observations": ("network", "System DNS and encrypted transport", "observed_local"),
+    "firewall_and_fail_closed": (
+        "firewall", "Firewall outbound policy and fail-closed verification", "observed_local",
+    ),
+    **{
+        key: ("live_network", CHECK_LABELS_ZH[key], "not_measured")
+        for key in ("live_dns", "live_ipv6", "live_disconnect", "live_wifi", "live_monitor")
+    },
+    "host_client_boundary": ("client_boundary", "Host native client boundary", "static_config"),
+    "cli_anti_telemetry_switches": (
+        "client_boundary", "Claude Code privacy and background request settings", "static_config",
+    ),
+    "local_mcp_host_bridges": ("client_boundary", "Local MCP / host-tool bridges", "static_config"),
+    "cli_content_logging": ("client_boundary", "CLI content logging", "static_config"),
+    "claude_local_data_audit": ("local_data", "Redacted local Claude data inventory", "static_config"),
+    "exit_ip_reputation": (
+        "external_blind_spot", "Exit IP historical reputation and proxy-pool databases", "external_blind_spot",
+    ),
+    "runtime_environment_and_policy_boundaries": (
+        "external_blind_spot", "Runtime GPU/TPM health and platform Terms/regional policy", "external_blind_spot",
+    ),
+}
+
+
+def _make_check(check_id, status, detail, tier=None, title=None):
+    category, usual_title, usual_tier = CHECKS[check_id]
     return {
         "id": check_id,
         "category": category,
-        "title": title,
+        "title": title or usual_title,
         "status": status,
-        "evidenceTier": evidence_tier,
+        "evidenceTier": tier or usual_tier,
         "detail": detail,
     }
+
+
+def _dict(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _collected(report, key):
+    """The data of one report section, or None when it was not collected."""
+    section = _dict(report.get(key))
+    data = section.get("data")
+    return data if section.get("status") == "collected" and isinstance(data, dict) else None
 
 
 def _as_count(value):
@@ -193,28 +232,12 @@ def _reason_text(reason):
 
 
 def _has_observed_network_subsystem(network_data):
-    if not isinstance(network_data, dict):
-        return False
-    if "Routing" in network_data or "Dns" in network_data or "Firewall" in network_data:
-        routing = network_data.get("Routing") if isinstance(network_data.get("Routing"), dict) else {}
-        dns = network_data.get("Dns") if isinstance(network_data.get("Dns"), dict) else {}
-        firewall = network_data.get("Firewall") if isinstance(network_data.get("Firewall"), dict) else {}
-        return (
-            routing.get("ActiveStore") == "observed"
-            or dns.get("AdapterResolvers") == "observed"
-            or firewall.get("ActiveStore") == "observed"
-        )
-    if "default_routes" in network_data or "dns_configuration" in network_data:
-        routes = network_data.get("default_routes") if isinstance(network_data.get("default_routes"), dict) else {}
-        ipv4 = routes.get("ipv4") if isinstance(routes.get("ipv4"), dict) else {}
-        ipv6 = routes.get("ipv6") if isinstance(routes.get("ipv6"), dict) else {}
-        dns = network_data.get("dns_configuration") if isinstance(network_data.get("dns_configuration"), dict) else {}
-        return (
-            ipv4.get("status") == "observed"
-            or ipv6.get("status") == "observed"
-            or dns.get("status") == "observed"
-        )
-    return False
+    windows = (("Routing", "ActiveStore"), ("Dns", "AdapterResolvers"), ("Firewall", "ActiveStore"))
+    if any(section in network_data for section, _ in windows):
+        return any(_dict(network_data.get(section)).get(field) == "observed" for section, field in windows)
+    routes = _dict(network_data.get("default_routes"))
+    parts = (routes.get("ipv4"), routes.get("ipv6"), network_data.get("dns_configuration"))
+    return any(_dict(part).get("status") == "observed" for part in parts)
 
 
 def _unix_route_interface_types(route_obj, *, split_family=None):
@@ -282,40 +305,23 @@ def _unix_ipv6_surface(platform_key, ipv6, split_v6):
     return "unknown", "同时看到走隧道和不走隧道的 IPv6 默认路由，没有测试哪一条优先。"
 
 
+# The _evaluate_* functions return (status, detail), plus a tier when it is not the usual one.
 def _evaluate_routing_check(network_data):
     if not isinstance(network_data, dict):
-        return _make_check(
-            "routing_and_ipv6_surface",
-            "network",
-            "Default route and IPv6 surface",
-            "unknown",
-            "observed_local",
-            "没有采集到网络数据，路由和 IPv6 都未检查。",
-        )
+        return "unknown", "没有采集到网络数据，路由和 IPv6 都未检查。"
     if "Routing" in network_data:
         routing = network_data.get("Routing")
         if not isinstance(routing, dict) or routing.get("ActiveStore") != "observed":
-            return _make_check(
-                "routing_and_ipv6_surface",
-                "network",
-                "Default route and IPv6 surface",
-                "unknown",
-                "observed_local",
-                "读不到 Windows 当前的路由表。",
-            )
+            return "unknown", "读不到 Windows 当前的路由表。"
         candidates = routing.get("Candidates")
         if candidates is not None and not isinstance(candidates, list):
             raise ValueError("Expected an array of Windows route candidates")
         if candidates is None or routing.get("Interfaces") != "observed":
-            return _make_check(
-                "routing_and_ipv6_surface", "network", "Default route and IPv6 surface",
-                "unknown", "observed_local",
-                "缺少 Windows 路由或网卡状态，无法判断是否走隧道。",
-            )
+            return "unknown", "缺少 Windows 路由或网卡状态，无法判断是否走隧道。"
         active = {"IPv4": 0, "IPv6": 0}
         uncertain = set()
         for row in candidates:
-            family = row.get("AddressFamily") if isinstance(row, dict) else None
+            family = _dict(row).get("AddressFamily")
             if family not in ("IPv4", "IPv6") or row.get("DestinationPrefix") not in DEFAULT_PREFIXES[family]:
                 uncertain.update(active)
                 continue
@@ -326,159 +332,71 @@ def _evaluate_routing_check(network_data):
                 uncertain.add(family)
         # Windows does not identify which of these rows belongs to a tunnel.
         if active["IPv6"]:
-            return _make_check(
-                "routing_and_ipv6_surface",
-                "network",
-                "Default route and IPv6 surface",
-                "unknown",
-                "observed_local",
+            return "unknown", (
                 f"看到 {active['IPv6']} 条可用的 IPv6 默认路由。请确认 IPv6 已走隧道，或已被阻断。"
-                "Windows 上不采集网卡类型，走隧道的 IPv6 路由也会列在这里。",
+                "Windows 上不采集网卡类型，走隧道的 IPv6 路由也会列在这里。"
             )
         if uncertain:
-            return _make_check(
-                "routing_and_ipv6_surface", "network", "Default route and IPv6 surface",
-                "unknown", "observed_local",
-                "、".join(sorted(uncertain)) + " 的路由或网卡状态不完整。请先用 Get-NetIPInterface 和 Get-NetRoute 核对。",
+            return "unknown", (
+                "、".join(sorted(uncertain)) + " 的路由或网卡状态不完整。请先用 Get-NetIPInterface 和 Get-NetRoute 核对。"
             )
         if active["IPv4"]:
-            return _make_check(
-                "routing_and_ipv6_surface",
-                "network",
-                "Default route and IPv6 surface",
-                "unknown",
-                "observed_local",
+            return "unknown", (
                 f"看到 {active['IPv4']} 条可用的 IPv4 默认路由，没有可用的 IPv6 默认路由。"
-                "Windows 上不采集网卡类型，无法判断 IPv4 是否走隧道。实际连通情况要另外运行 Test-ProxyState.ps1。",
+                "Windows 上不采集网卡类型，无法判断 IPv4 是否走隧道。实际连通情况要另外运行 Test-ProxyState.ps1。"
             )
-        return _make_check(
-            "routing_and_ipv6_surface",
-            "network",
-            "Default route and IPv6 surface",
-            "gap",
-            "observed_local",
-            "没有看到可用的 IPv4 默认路由，电脑可能没有联网。",
-        )
+        return "gap", "没有看到可用的 IPv4 默认路由，电脑可能没有联网。"
 
     if "default_routes" in network_data:
         if network_data.get("platform") not in ("linux", "macos"):
-            return _make_check(
-                "routing_and_ipv6_surface", "network", "Default route and IPv6 surface",
-                "unknown", "observed_local",
-                "保存的路由记录没有注明系统，无法判断。",
-            )
-        default_routes = network_data.get("default_routes") or {}
-        split_routes = network_data.get("split_tunnel_routes") or {}
-        ipv4 = default_routes.get("ipv4") if isinstance(default_routes, dict) else None
-        ipv6 = default_routes.get("ipv6") if isinstance(default_routes, dict) else None
-        split_v4 = split_routes.get("ipv4") if isinstance(split_routes, dict) else None
+            return "unknown", "保存的路由记录没有注明系统，无法判断。"
+        default_routes = _dict(network_data.get("default_routes"))
+        split_routes = _dict(network_data.get("split_tunnel_routes"))
+        ipv4, ipv6 = default_routes.get("ipv4"), default_routes.get("ipv6")
+        split_v4, split_v6 = split_routes.get("ipv4"), split_routes.get("ipv6")
         v4_defaults = _unix_route_interface_types(ipv4)
         v4_splits = _unix_route_interface_types(split_v4, split_family="ipv4")
         if v4_defaults is None or v4_splits is None:
-            return _make_check(
-                "routing_and_ipv6_surface",
-                "network",
-                "Default route and IPv6 surface",
-                "unknown",
-                "observed_local",
-                "IPv4 路由记录不完整或前后矛盾，无法判断。",
-            )
+            return "unknown", "IPv4 路由记录不完整或前后矛盾，无法判断。"
         v4_types = v4_defaults | v4_splits
-        split_v6 = split_routes.get("ipv6") if isinstance(split_routes, dict) else None
         v6_state, v6_detail = _unix_ipv6_surface(network_data.get("platform"), ipv6, split_v6)
-        scoped = _as_count(ipv6.get("interface_scoped_route_count")) if isinstance(ipv6, dict) else 0
+        scoped = _as_count(_dict(ipv6).get("interface_scoped_route_count"))
         scoped_note = (
             f"另有 {scoped} 条只供指定网卡使用的 IPv6 默认路由，没有计入。"
             if scoped else ""
         )
         if v6_state == "gap":
-            return _make_check(
-                "routing_and_ipv6_surface",
-                "network",
-                "Default route and IPv6 surface",
-                "gap",
-                "observed_local",
-                v6_detail + scoped_note,
-            )
+            return "gap", v6_detail + scoped_note
         if "tunnel_candidate" not in v4_types:
-            return _make_check(
-                "routing_and_ipv6_surface",
-                "network",
-                "Default route and IPv6 surface",
-                "gap",
-                "observed_local",
-                "IPv4 默认路由里没有看到隧道网卡。没开隧道，或代理没有启用 TUN 时会这样。",
-            )
+            return "gap", "IPv4 默认路由里没有看到隧道网卡。没开隧道，或代理没有启用 TUN 时会这样。"
         if v6_state == "unknown":
-            return _make_check(
-                "routing_and_ipv6_surface",
-                "network",
-                "Default route and IPv6 surface",
-                "unknown",
-                "observed_local",
-                v6_detail + scoped_note,
-            )
+            return "unknown", v6_detail + scoped_note
         v4_prefixes = split_v4.get("tunnel_split_prefixes")
         covers_v4 = (
             network_data.get("platform") == "macos" and v4_splits == {"tunnel_candidate"}
             and isinstance(v4_prefixes, list) and "0.0.0.0/1" in v4_prefixes and "128.0.0.0/1" in v4_prefixes
         )
         if not covers_v4 and (v4_types != {"tunnel_candidate"} or "tunnel_candidate" not in v4_defaults):
-            return _make_check(
-                "routing_and_ipv6_surface", "network", "Default route and IPv6 surface",
-                "unknown", "observed_local",
-                "只凭这些 IPv4 路由，无法确认哪一条优先，也无法确认隧道覆盖了全部地址。",
-            )
-        return _make_check(
-            "routing_and_ipv6_surface",
-            "network",
-            "Default route and IPv6 surface",
-            "unknown",
-            "observed_local",
-            f"IPv4 路由里看到疑似隧道网卡，{v6_detail}。没有核实策略路由的优先级和实际流量路径。{scoped_note}",
-        )
+            return "unknown", "只凭这些 IPv4 路由，无法确认哪一条优先，也无法确认隧道覆盖了全部地址。"
+        return "unknown", f"IPv4 路由里看到疑似隧道网卡，{v6_detail}。没有核实策略路由的优先级和实际流量路径。{scoped_note}"
 
-    return _make_check(
-        "routing_and_ipv6_surface",
-        "network",
-        "Default route and IPv6 surface",
-        "unknown",
-        "observed_local",
-        "路由记录的格式无法识别。",
-    )
+    return "unknown", "路由记录的格式无法识别。"
 
 
 def _evaluate_dns_check(network_data):
     if not isinstance(network_data, dict):
-        return _make_check(
-            "system_dns_observations",
-            "network",
-            "System DNS and encrypted transport",
-            "unknown",
-            "observed_local",
-            "没有采集到网络数据，DNS 配置未检查。",
-        )
+        return "unknown", "没有采集到网络数据，DNS 配置未检查。"
     if "Dns" in network_data:
         dns = network_data.get("Dns")
         if not isinstance(dns, dict) or dns.get("AdapterResolvers") != "observed":
-            return _make_check(
-                "system_dns_observations",
-                "network",
-                "System DNS and encrypted transport",
-                "unknown",
-                "observed_local",
-                "读不到 Windows 网卡的 DNS 设置。",
-            )
+            return "unknown", "读不到 Windows 网卡的 DNS 设置。"
         if dns.get("SystemRegistrations") != "observed":
-            return _make_check(
-                "system_dns_observations", "network", "System DNS and encrypted transport",
-                "unknown", "observed_local", "读不到 Windows 的加密 DNS 登记。",
-            )
+            return "unknown", "读不到 Windows 的加密 DNS 登记。"
         # Keep incomplete rows in the denominator, even when other adapters are strict.
         interfaces = dns.get("Interfaces")
         rows, failing, seen = [], [], set()
         for entry in interfaces if isinstance(interfaces, list) else ():
-            row = entry if isinstance(entry, dict) else {}
+            row = _dict(entry)
             index, family = row.get("InterfaceIndex"), row.get("AddressFamily")
             identified = type(index) is int and index > 0 and family in ("IPv4", "IPv6")
             unique = identified and (index, family) not in seen
@@ -492,113 +410,47 @@ def _evaluate_dns_check(network_data):
             if not unique or not _strict_dns_row(row):
                 failing.append(_dns_row_label(row))
         if rows and not failing:
-            return _make_check(
-                "system_dns_observations",
-                "network",
-                "System DNS and encrypted transport",
-                "unknown",
-                "static_config",
+            return "unknown", (
                 f"{len(rows)} 项网卡 DNS 都登记了加密 DNS 自动升级，且不回退明文。"
-                "这里只核对登记，没有查看实际的 DNS 流量，也不包括应用自带的 DNS。",
-            )
+                "这里只核对登记，没有查看实际的 DNS 流量，也不包括应用自带的 DNS。"
+            ), "static_config"
         if rows:
             named = ", ".join(failing[:MAX_LISTED_DNS_ROWS])
             if len(failing) > MAX_LISTED_DNS_ROWS:
                 named += f" 等，另有 {len(failing) - MAX_LISTED_DNS_ROWS} 项"
-            return _make_check(
-                "system_dns_observations",
-                "network",
-                "System DNS and encrypted transport",
-                "unknown",
-                "observed_local",
+            return "unknown", (
                 f"{len(rows)} 项网卡 DNS 中有 {len(failing)} 项没有完整登记加密 DNS：{named}。"
                 "编号是网卡的接口编号，可用 Get-DnsClientServerAddress 对照。隧道、虚拟和未连接的网卡也计算在内。"
-                "代理自带的加密 DNS、局域网 DNS 防护和浏览器的 DNS 流量不在这项检查里。",
+                "代理自带的加密 DNS、局域网 DNS 防护和浏览器的 DNS 流量不在这项检查里。"
             )
-        return _make_check(
-            "system_dns_observations",
-            "network",
-            "System DNS and encrypted transport",
-            "unknown",
-            "observed_local",
-            "没有看到网卡配置了 DNS。代理自带的加密 DNS、局域网 DNS 防护和浏览器的 DNS 流量不在这项检查里。",
-        )
+        return "unknown", "没有看到网卡配置了 DNS。代理自带的加密 DNS、局域网 DNS 防护和浏览器的 DNS 流量不在这项检查里。"
 
     if "dns_configuration" in network_data:
         dns = network_data.get("dns_configuration")
         if not isinstance(dns, dict) or dns.get("status") != "observed":
-            return _make_check(
-                "system_dns_observations",
-                "network",
-                "System DNS and encrypted transport",
-                "unknown",
-                "observed_local",
-                "读不到本机的 DNS 设置。",
-            )
+            return "unknown", "读不到本机的 DNS 设置。"
         source = dns.get("source") or "local"
         count = dns.get("configured_resolver_count", 0)
-        return _make_check(
-            "system_dns_observations",
-            "network",
-            "System DNS and encrypted transport",
-            "unknown",
-            "observed_local",
-            f"从 {source} 读到 {count} 个 DNS 服务器。没有测试 DNS 是否加密，也不包括浏览器和应用自带的 DNS。",
-        )
+        return "unknown", f"从 {source} 读到 {count} 个 DNS 服务器。没有测试 DNS 是否加密，也不包括浏览器和应用自带的 DNS。"
 
-    return _make_check(
-        "system_dns_observations",
-        "network",
-        "System DNS and encrypted transport",
-        "unknown",
-        "observed_local",
-        "网络记录里没有 DNS 配置。",
-    )
+    return "unknown", "网络记录里没有 DNS 配置。"
 
 
 def _evaluate_firewall_check(platform_name, network_data):
     if platform_name != "Windows":
-        return _make_check(
-            "firewall_and_fail_closed",
-            "firewall",
-            "Firewall outbound policy and fail-closed verification",
-            "unknown",
-            "observed_local",
-            f"这项只检查 Windows 防火墙。{platform_name} 请另行核对 pf、nftables 或 iptables。",
-        )
+        return "unknown", f"这项只检查 Windows 防火墙。{platform_name} 请另行核对 pf、nftables 或 iptables。"
     if not isinstance(network_data, dict):
-        return _make_check(
-            "firewall_and_fail_closed",
-            "firewall",
-            "Firewall outbound policy and fail-closed verification",
-            "unknown",
-            "observed_local",
-            "没有采集到网络数据，防火墙未检查。",
-        )
+        return "unknown", "没有采集到网络数据，防火墙未检查。"
     firewall = network_data.get("Firewall")
     if not isinstance(firewall, dict) or firewall.get("ActiveStore") != "observed":
-        return _make_check(
-            "firewall_and_fail_closed",
-            "firewall",
-            "Firewall outbound policy and fail-closed verification",
-            "unknown",
-            "observed_local",
-            "读不到 Windows 防火墙当前的配置。",
-        )
+        return "unknown", "读不到 Windows 防火墙当前的配置。"
     profiles = firewall.get("Profiles")
     if not isinstance(profiles, list) or not profiles:
-        return _make_check(
-            "firewall_and_fail_closed",
-            "firewall",
-            "Firewall outbound policy and fail-closed verification",
-            "unknown",
-            "observed_local",
-            "Windows 防火墙没有返回任何配置。",
-        )
+        return "unknown", "Windows 防火墙没有返回任何配置。"
     disabled, allow_profiles, seen = set(), set(), set()
     incomplete = False
     for row in profiles:
-        name = row.get("Profile") if isinstance(row, dict) else None
+        name = _dict(row).get("Profile")
         if name not in ("Domain", "Private", "Public"):
             incomplete = True
             continue
@@ -617,42 +469,16 @@ def _evaluate_firewall_check(platform_name, network_data):
         elif action != "Block":
             incomplete = True
     if disabled:
-        return _make_check(
-            "firewall_and_fail_closed",
-            "firewall",
-            "Firewall outbound policy and fail-closed verification",
-            "gap",
-            "observed_local",
-            f"这些网络类型的 Windows 防火墙已关闭：{'、'.join(sorted(disabled))}。",
-        )
+        return "gap", f"这些网络类型的 Windows 防火墙已关闭：{'、'.join(sorted(disabled))}。"
     if allow_profiles:
-        return _make_check(
-            "firewall_and_fail_closed",
-            "firewall",
-            "Firewall outbound policy and fail-closed verification",
-            "gap",
-            "observed_local",
+        return "gap", (
             f"{'、'.join(sorted(allow_profiles))} 默认允许程序联网。这是 Windows 的常见设置，"
-            "只表示隧道断开后系统不会自动拦截。需要断网保护时，先看 WINDOWS-KILL-SWITCH.md。",
+            "只表示隧道断开后系统不会自动拦截。需要断网保护时，先看 WINDOWS-KILL-SWITCH.md。"
         )
     # A saved FailClosedVerified flag alone is not evidence of a disconnect drill.
     if incomplete or len(seen) < 3:
-        return _make_check(
-            "firewall_and_fail_closed",
-            "firewall",
-            "Firewall outbound policy and fail-closed verification",
-            "unknown",
-            "observed_local",
-            "防火墙配置读取不完整，无法判断。断网保护要另外演练。",
-        )
-    return _make_check(
-        "firewall_and_fail_closed",
-        "firewall",
-        "Firewall outbound policy and fail-closed verification",
-        "unknown",
-        "observed_local",
-        "防火墙默认拦截程序联网，但单独的放行规则仍可能绕过。请运行 Inspect-WindowsFirewall.ps1，再做一次断网演练。",
-    )
+        return "unknown", "防火墙配置读取不完整，无法判断。断网保护要另外演练。"
+    return "unknown", "防火墙默认拦截程序联网，但单独的放行规则仍可能绕过。请运行 Inspect-WindowsFirewall.ps1，再做一次断网演练。"
 
 
 CLI_FOOTPRINTS = ("claudeCliConfigDirPresent", "claudeCliStateFilePresent")
@@ -687,8 +513,7 @@ def _content_logging_check(boundary):
     if pending:
         detail += "待核实：" + "、".join(pending) + "。"
     detail += "仅核对配置，未读取日志或验证实际传输。"
-    return _make_check("cli_content_logging", "client_boundary", "CLI content logging",
-                       status, "static_config", detail)
+    return _make_check("cli_content_logging", status, detail)
 
 
 def _footprint_state(footprints, keys):
@@ -730,8 +555,7 @@ def _privacy_check(boundary, has_cli):
             detail += " 有开关只含空白字符，请核对其是否按非空值生效。"
     else:
         status, detail = "unknown", "旧记录没有完整的配置来源和生效范围，请用当前版本重新检查。"
-    return _make_check("cli_anti_telemetry_switches", "client_boundary",
-                       "Claude Code privacy and background request settings", status, "static_config", detail)
+    return _make_check("cli_anti_telemetry_switches", status, detail)
 
 
 def _count_known(value):
@@ -750,87 +574,45 @@ def _mcp_complete(mcp):
 
 def build_tri_state_summary(report):
     platform_name = report.get("platform") or "unknown"
-    network = report.get("network") if isinstance(report.get("network"), dict) else {}
-    network_data = network.get("data") if network.get("status") == "collected" and isinstance(network.get("data"), dict) else None
-    boundary = report.get("clientBoundary") if isinstance(report.get("clientBoundary"), dict) else {}
-    boundary_data = boundary.get("data") if boundary.get("status") == "collected" and isinstance(boundary.get("data"), dict) else None
-    local_data = report.get("claudeLocalData") if isinstance(report.get("claudeLocalData"), dict) else {}
-    local_payload = local_data.get("data") if local_data.get("status") == "collected" and isinstance(local_data.get("data"), dict) else None
+    network_data = _collected(report, "network")
+    boundary_data = _collected(report, "clientBoundary")
+    local_payload = _collected(report, "claudeLocalData")
+
+    def why_missing(key):
+        section = _dict(report.get(key))
+        return section.get("reason") or section.get("status") or "missing"
 
     checks = []
     if network_data is not None and _has_observed_network_subsystem(network_data):
-        checks.append(_make_check(
-            "network_collector",
-            "network",
-            "Local network evidence collection",
-            "pass",
-            "observed_local",
-            f"已只读采集 {platform_name} 的网络设置。",
-        ))
+        checks.append(_make_check("network_collector", "pass", f"已只读采集 {platform_name} 的网络设置。"))
     elif network_data is not None:
-        checks.append(_make_check(
-            "network_collector",
-            "network",
-            "Local network evidence collection",
-            "unknown",
-            "observed_local",
-            f"{platform_name} 的路由、DNS 和防火墙都没有读到。",
-        ))
+        checks.append(_make_check("network_collector", "unknown", f"{platform_name} 的路由、DNS 和防火墙都没有读到。"))
     else:
-        reason = network.get("reason") or network.get("status") or "missing"
-        checks.append(_make_check(
-            "network_collector",
-            "network",
-            "Local network evidence collection",
-            "unknown",
-            "observed_local",
-            f"网络采集没有完成（{_reason_text(reason)}），网络状态未核实。",
-        ))
+        reason = why_missing("network")
+        checks.append(_make_check("network_collector", "unknown", f"网络采集没有完成（{_reason_text(reason)}），网络状态未核实。"))
 
-    checks.append(_evaluate_routing_check(network_data))
-    checks.append(_evaluate_dns_check(network_data))
-    checks.append(_evaluate_firewall_check(platform_name, network_data))
+    checks.append(_make_check("routing_and_ipv6_surface", *_evaluate_routing_check(network_data)))
+    checks.append(_make_check("system_dns_observations", *_evaluate_dns_check(network_data)))
+    checks.append(_make_check("firewall_and_fail_closed", *_evaluate_firewall_check(platform_name, network_data)))
 
     live = network_monitor.live_observations(report)
     probe_tier = "saved_probe" if report.get("evidenceOrigin") == "saved_report" else "live_probe"
     for key, (status, detail) in live_network.evaluate(live).items():
         checks.append(_make_check(
-            key, "live_network", CHECK_LABELS_ZH[key], status,
-            probe_tier if live_network.measured(live, key) else "not_measured", detail,
+            key, status, detail,
+            probe_tier if live_network.measured(live, key) else "not_measured",
         ))
     monitor = report.get("networkMonitor")
     status, detail = network_monitor.evaluate(monitor)
     checks.append(_make_check(
-        "live_monitor", "live_network", CHECK_LABELS_ZH["live_monitor"], status,
-        probe_tier if network_monitor.measured(monitor) else "not_measured", detail,
+        "live_monitor", status, detail,
+        probe_tier if network_monitor.measured(monitor) else "not_measured",
     ))
 
     if boundary_data is None:
-        reason = boundary.get("reason") or boundary.get("status") or "missing"
-        checks.append(_make_check(
-            "host_client_boundary",
-            "client_boundary",
-            "Host native client boundary",
-            "unknown",
-            "static_config",
-            f"Client boundary audit unavailable ({reason}).",
-        ))
-        checks.append(_make_check(
-            "cli_anti_telemetry_switches",
-            "client_boundary",
-            "Claude Code privacy and background request settings",
-            "unknown",
-            "static_config",
-            f"Client boundary audit unavailable ({reason}).",
-        ))
-        checks.append(_make_check(
-            "local_mcp_host_bridges",
-            "client_boundary",
-            "Local MCP / host-tool bridges",
-            "unknown",
-            "static_config",
-            f"Client boundary audit unavailable ({reason}).",
-        ))
+        detail = f"Client boundary audit unavailable ({why_missing('clientBoundary')})."
+        for key in ("host_client_boundary", "cli_anti_telemetry_switches", "local_mcp_host_bridges"):
+            checks.append(_make_check(key, "unknown", detail))
     else:
         footprints = boundary_data.get("localClientFootprints") or {}
         has_desktop = _footprint_state(footprints, DESKTOP_FOOTPRINTS)
@@ -874,21 +656,10 @@ def build_tri_state_summary(report):
             cli_backlog = boundary_data.get("cliTelemetryBacklogCount")
             if has_cli and type(cli_backlog) is int and cli_backlog > 0:
                 detail += f" CLI telemetry backlog observed ({cli_backlog} failed event file(s))."
-            checks.append(_make_check(
-                "host_client_boundary",
-                "client_boundary",
-                "Host native client boundary",
-                "gap",
-                "static_config",
-                detail,
-            ))
+            checks.append(_make_check("host_client_boundary", "gap", detail))
         else:
             checks.append(_make_check(
-                "host_client_boundary",
-                "client_boundary",
-                "Host native client boundary",
-                "pass" if has_cli is False and has_desktop is False else "unknown",
-                "static_config",
+                "host_client_boundary", "pass" if has_cli is False and has_desktop is False else "unknown",
                 "No native Claude Desktop or CLI data footprint detected in inspected host locations."
                 if has_cli is False and has_desktop is False else "Native client footprint observations are incomplete.",
             ))
@@ -898,11 +669,7 @@ def build_tri_state_summary(report):
         mcp = boundary_data.get("localMcpBridges")
         if not isinstance(mcp, dict):
             checks.append(_make_check(
-                "local_mcp_host_bridges",
-                "client_boundary",
-                "Local MCP / host-tool bridges",
-                "unknown",
-                "static_config",
+                "local_mcp_host_bridges", "unknown",
                 "Local MCP bridge summary missing from boundary audit.",
             ))
         else:
@@ -919,40 +686,24 @@ def build_tri_state_summary(report):
             )
             if any(_as_count(mcp.get(k)) for k in ("claudeDesktopMcpServerCount", "claudeCliMcpServerCount")):
                 checks.append(_make_check(
-                    "local_mcp_host_bridges",
-                    "client_boundary",
-                    "Local MCP / host-tool bridges",
-                    "gap",
-                    "static_config",
+                    "local_mcp_host_bridges", "gap",
                     f"Detected local MCP server config(s) (Desktop={desktop_mcp}, CLI={cli_mcp}). "
                     "Audit enabled bridges so host clock, timezone, or local filesystem metadata do not cross boundaries."
                     + unreadable_note,
                 ))
             elif unreadable or not _mcp_complete(mcp):
                 checks.append(_make_check(
-                    "local_mcp_host_bridges",
-                    "client_boundary",
-                    "Local MCP / host-tool bridges",
-                    "unknown",
-                    "static_config",
+                    "local_mcp_host_bridges", "unknown",
                     "No MCP server entries were counted, but the local MCP configuration was not fully read."
                     + unreadable_note,
                 ))
             elif mcp.get("projectMcpConfigInspected") is not True:
                 checks.append(_make_check(
-                    "local_mcp_host_bridges", "client_boundary", "Local MCP / host-tool bridges",
-                    "unknown", "static_config",
+                    "local_mcp_host_bridges", "unknown",
                     "已检查的用户配置中没有发现桥接工具，但未核对项目目录。请用 --project-dir 指定项目检查 .mcp.json。",
                 ))
             else:
-                checks.append(_make_check(
-                    "local_mcp_host_bridges",
-                    "client_boundary",
-                    "Local MCP / host-tool bridges",
-                    "pass",
-                    "static_config",
-                    "用户配置和所选项目均未发现 MCP 桥接工具配置。其他项目未检查。",
-                ))
+                checks.append(_make_check("local_mcp_host_bridges", "pass", "用户配置和所选项目均未发现 MCP 桥接工具配置。其他项目未检查。"))
 
     checks.append(_content_logging_check(boundary_data))
 
@@ -963,54 +714,32 @@ def build_tri_state_summary(report):
         if (any(not _count_known(local_payload.get(key)) for key in ("files", "bytes", "unsafe_or_unavailable"))
                 or (file_count == 0 and byte_count != 0)):
             checks.append(_make_check(
-                "claude_local_data_audit", "local_data", "Local inventory",
-                "unknown", "static_config", "文件数、字节数或未能检查的位置数不完整或相互矛盾，请重新盘点。",
+                "claude_local_data_audit", "unknown",
+                "文件数、字节数或未能检查的位置数不完整或相互矛盾，请重新盘点。",
+                title="Local inventory",
             ))
         elif skipped:
             checks.append(_make_check(
-                "claude_local_data_audit",
-                "local_data",
-                "Redacted local Claude data inventory",
-                "unknown",
-                "static_config",
+                "claude_local_data_audit", "unknown",
                 f"盘点不完整，有 {skipped} 处是链接、特殊文件或读不到。已列出 {file_count} 个文件，共 {byte_count} 字节。"
                 "如果配置目录是通过链接打开的，请用 --config-dir 指定它的实际位置。",
             ))
         else:
             checks.append(_make_check(
-                "claude_local_data_audit",
-                "local_data",
-                "Redacted local Claude data inventory",
-                "pass",
-                "static_config",
+                "claude_local_data_audit", "pass",
                 f"已盘点 {file_count} 个工作文件，共 {byte_count} 字节。未读取正文。单独统计的遥测目录不计入工作文件。",
             ))
     else:
-        reason = local_data.get("reason") or local_data.get("status") or "missing"
-        checks.append(_make_check(
-            "claude_local_data_audit",
-            "local_data",
-            "Redacted local Claude data inventory",
-            "unknown",
-            "static_config",
-            f"本地数据盘点没有完成（{_reason_text(reason)}）。",
-        ))
+        reason = why_missing("claudeLocalData")
+        checks.append(_make_check("claude_local_data_audit", "unknown", f"本地数据盘点没有完成（{_reason_text(reason)}）。"))
 
     checks.append(_make_check(
-        "exit_ip_reputation",
-        "external_blind_spot",
-        "Exit IP historical reputation and proxy-pool databases",
-        "unknown",
-        "external_blind_spot",
+        "exit_ip_reputation", "unknown",
         "Local offline reports never query external IP reputation or proxy-pool databases "
         "(such as Spur, IPQS, or MaxMind) or verify public exit history. Treat exit reputation as unknown.",
     ))
     checks.append(_make_check(
-        "runtime_environment_and_policy_boundaries",
-        "external_blind_spot",
-        "Runtime GPU/TPM health and platform Terms/regional policy",
-        "unknown",
-        "external_blind_spot",
+        "runtime_environment_and_policy_boundaries", "unknown",
         "网络观测无法确定图形或设备注册功能是否可用，也无法判断平台服务资格或账号处置原因。",
     ))
 
@@ -1164,9 +893,7 @@ def _content_logging_html(boundary):
 
 def _telemetry_note(report):
     """Only display validated, first-level totals in the personal report."""
-    local = report.get("claudeLocalData")
-    payload = local.get("data") if isinstance(local, dict) and local.get("status") == "collected" else None
-    item = payload.get("telemetryDirectory") if isinstance(payload, dict) else None
+    item = _dict(_collected(report, "claudeLocalData")).get("telemetryDirectory")
     if not isinstance(item, dict):
         return "待核实，未提供目录记录。"
     state = item.get("status")
@@ -1232,24 +959,21 @@ def render_html_report(report):
     saved = report.get("evidenceOrigin") == "saved_report"
     summary = build_tri_state_summary(report)
     report = dict(report, summary=summary)
-    counts = summary.get("counts") or {"pass": 0, "gap": 0, "unknown": 0}
-    checks = summary.get("checks") or []
-    boundary_wrap = report.get("clientBoundary") if isinstance(report.get("clientBoundary"), dict) else {}
-    boundary = boundary_wrap.get("data") if isinstance(boundary_wrap.get("data"), dict) else {}
-    host_env = boundary.get("hostEnvironment") if isinstance(boundary.get("hostEnvironment"), dict) else {}
-    footprints = boundary.get("localClientFootprints") if isinstance(boundary.get("localClientFootprints"), dict) else {}
-    anti_flags = boundary.get("cliAntiTelemetryFlags") if isinstance(boundary.get("cliAntiTelemetryFlags"), dict) else {}
-    mcp = boundary.get("localMcpBridges") if isinstance(boundary.get("localMcpBridges"), dict) else {}
+    counts = summary["counts"]
+    # Shown even when the section status is not "collected".
+    boundary = _dict(_dict(report.get("clientBoundary")).get("data"))
+    host_env = _dict(boundary.get("hostEnvironment"))
+    footprints = _dict(boundary.get("localClientFootprints"))
+    anti_flags = _dict(boundary.get("cliAntiTelemetryFlags"))
+    mcp = _dict(boundary.get("localMcpBridges"))
     notes = boundary.get("boundaryNotes") if isinstance(boundary.get("boundaryNotes"), list) else []
 
     rows_html = []
-    for item in checks:
-        check_id = str(item.get("id") or "")
-        status = str(item.get("status") or "unknown")
-        tier = str(item.get("evidenceTier") or "observed_local")
-        status_zh, status_cls = STATUS_META.get(status, STATUS_META["unknown"])
-        tier_zh = TIER_META.get(tier, tier)
-        label_zh = CHECK_LABELS_ZH.get(check_id, str(item.get("title") or check_id))
+    for item in summary["checks"]:
+        check_id, status = item["id"], item["status"]
+        status_zh, status_cls = STATUS_META[status]
+        tier_zh = TIER_META[item["evidenceTier"]]
+        label_zh = CHECK_LABELS_ZH[check_id]
         hint = _network_hint(report.get("platform"), check_id, status)
         hint_html = f'<div class="next-step"><strong>建议排查</strong>　{_escape(hint)}</div>' if hint else ""
         rows_html.append(
@@ -1268,12 +992,11 @@ def render_html_report(report):
     for key, enabled in anti_flags.items():
         short_key = key[:-8] if key.endswith("_enabled") else key
         if short_key in undetermined_flags or type(enabled) is not bool or uncertain:
-            cls, state_txt = "pill-unknown", "待核实"
+            state_txt = "待核实"
         else:
-            cls = "pill-unknown"
             state_txt = "已配置，生效待核实" if enabled else "未见开启"
         flag_chips.append(
-            f"<span class=\"pill {cls}\">{_escape(short_key)}: {state_txt}</span>"
+            f"<span class=\"pill pill-unknown\">{_escape(short_key)}: {state_txt}</span>"
         )
     flags_html = " ".join(flag_chips) if flag_chips else "<span class=\"muted\">未采集</span>"
     if _is_unread_state(boundary.get("cliSettingsReadState")):
@@ -1543,15 +1266,15 @@ def render_html_report(report):
 
     <section class="kpis">
       <div class="kpi kpi-pass">
-        <div class="kpi-num">{int(counts.get('pass', 0))}</div>
+        <div class="kpi-num">{counts['pass']}</div>
         <div class="kpi-label">已通过（pass）· 记录符合该项要求</div>
       </div>
       <div class="kpi kpi-gap">
-        <div class="kpi-num">{int(counts.get('gap', 0))}</div>
+        <div class="kpi-num">{counts['gap']}</div>
         <div class="kpi-label">存在缺口（gap）· 建议按需排查或加固</div>
       </div>
       <div class="kpi kpi-unk">
-        <div class="kpi-num">{int(counts.get('unknown', 0))}</div>
+        <div class="kpi-num">{counts['unknown']}</div>
         <div class="kpi-label">待核实（unknown）· 未测试或证据不足</div>
       </div>
     </section>

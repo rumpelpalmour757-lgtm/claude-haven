@@ -125,14 +125,25 @@ def _detect_locale():
     return lang_tag or "unknown"
 
 
-def _safe_exists(path):
+def _entry_kind(path):
+    """Say what is at path without following a link. None: it could not be checked.
+
+    "link" covers symbolic links and every other Windows reparse point, such as a junction.
+    """
     try:
-        os.lstat(path)
-        return True
+        info = os.lstat(path)
     except FileNotFoundError:
-        return False
+        return "absent"
     except (OSError, ValueError):
         return None
+    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return "link"
+    return "dir" if stat.S_ISDIR(info.st_mode) else "file" if stat.S_ISREG(info.st_mode) else "other"
+
+
+def _safe_exists(path):
+    kind = _entry_kind(path)
+    return None if kind is None else kind != "absent"
 
 
 def _has_msix_claude(local_appdata):
@@ -147,16 +158,12 @@ def _has_msix_claude(local_appdata):
         return None
 
 
-def _is_regular_dir(path):
-    try:
-        info = os.lstat(path)
-    except FileNotFoundError:
-        return False
-    except (OSError, ValueError):
-        return None
-    if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        return None
-    return True
+def _add_profile_root(path, profile_dirs):
+    """Add path if it is a real folder. Return whether it exists, and 1 if it exists but is something else."""
+    kind = _entry_kind(path)
+    if kind == "dir":
+        profile_dirs.append(path)
+    return None if kind is None else kind != "absent", int(kind not in ("dir", "absent", None))
 
 
 def _discover_windows_desktop_locations(appdata, local_appdata):
@@ -166,61 +173,40 @@ def _discover_windows_desktop_locations(appdata, local_appdata):
     unreadable_roots = 0
 
     if appdata:
-        roaming_claude = Path(appdata) / "Claude"
-        roaming_state = _safe_exists(roaming_claude)
-        presence.append(roaming_state)
-        if roaming_state is True:
-            if _is_regular_dir(roaming_claude) is True:
-                profile_dirs.append(roaming_claude)
-            else:
-                unreadable_roots += 1
+        present, unreadable_roots = _add_profile_root(Path(appdata) / "Claude", profile_dirs)
+        presence.append(present)
     else:
         presence.append(None)
 
     if local_appdata:
         local_base = Path(local_appdata)
         claude_data = local_base / "Claude-Data"
-        claude_3p = local_base / "Claude-3p"
-        claude_logs = local_base / "Claude" / "logs"
-
-        data_state = _safe_exists(claude_data)
-        presence.append(data_state)
-        if data_state is True:
-            if _is_regular_dir(claude_data) is True:
-                try:
-                    children = sorted(claude_data.iterdir(), key=lambda p: p.name.lower())
-                except (OSError, ValueError):
-                    unreadable_roots += 1
-                else:
-                    found_child_dir = False
-                    for child in children:
-                        child_dir = _is_regular_dir(child)
-                        if child_dir is True:
-                            profile_dirs.append(child)
-                            found_child_dir = True
-                        elif child_dir is None:
-                            try:
-                                cinfo = os.lstat(child)
-                            except (OSError, ValueError):
-                                unreadable_roots += 1
-                            else:
-                                if (stat.S_ISDIR(cinfo.st_mode)
-                                        or getattr(cinfo, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
-                                    unreadable_roots += 1
-                    if not found_child_dir or _safe_exists(claude_data / "claude_desktop_config.json") is True:
-                        profile_dirs.append(claude_data)
-            else:
+        data_dirs = []  # Claude-Data itself is added last, after the folders in it
+        present, unreadable = _add_profile_root(claude_data, data_dirs)
+        presence.append(present)
+        unreadable_roots += unreadable
+        if data_dirs:
+            try:
+                children = sorted(claude_data.iterdir(), key=lambda p: p.name.lower())
+            except (OSError, ValueError):
                 unreadable_roots += 1
-
-        data_3p_state = _safe_exists(claude_3p)
-        presence.append(data_3p_state)
-        if data_3p_state is True:
-            if _is_regular_dir(claude_3p) is True:
-                profile_dirs.append(claude_3p)
             else:
-                unreadable_roots += 1
+                found_child_dir = False
+                for child in children:
+                    kind = _entry_kind(child)
+                    if kind == "dir":
+                        profile_dirs.append(child)
+                        found_child_dir = True
+                    elif kind in ("link", None):
+                        unreadable_roots += 1
+                if not found_child_dir or _safe_exists(claude_data / "claude_desktop_config.json") is True:
+                    profile_dirs.append(claude_data)
 
-        presence.append(_safe_exists(claude_logs))
+        present, unreadable = _add_profile_root(local_base / "Claude-3p", profile_dirs)
+        presence.append(present)
+        unreadable_roots += unreadable
+
+        presence.append(_safe_exists(local_base / "Claude" / "logs"))
     else:
         presence.append(None)
 
@@ -354,31 +340,17 @@ def _inspect_desktop_network_state(profile_dir):
         return False, False, False
     if state != "read" or not isinstance(data, dict):
         return None, None, None
-    net = data.get("net")
-    if not isinstance(net, dict):
-        return False, False, False
-    props = net.get("http_server_properties")
-    if not isinstance(props, dict):
-        return False, False, False
-    servers = props.get("servers")
+    servers = data
+    for key in ("net", "http_server_properties", "servers"):
+        servers = servers.get(key) if isinstance(servers, dict) else None
     if not isinstance(servers, list):
         return False, False, False
-    sift_hit = False
-    datadog_hit = False
-    stripe_hit = False
-    for entry in servers:
-        if not isinstance(entry, dict):
-            continue
-        host = _extract_hostname(entry.get("server"))
-        if not host:
-            continue
-        if _host_matches_domain(host, SIFT_BEACON_DOMAINS):
-            sift_hit = True
-        if "browser-intake" in host or _host_matches_domain(host, DATADOG_RUM_DOMAINS):
-            datadog_hit = True
-        if _host_matches_domain(host, STRIPE_TELEMETRY_DOMAINS):
-            stripe_hit = True
-    return sift_hit, datadog_hit, stripe_hit
+    hosts = [_extract_hostname(entry.get("server")) for entry in servers if isinstance(entry, dict)]
+    return (
+        any(_host_matches_domain(host, SIFT_BEACON_DOMAINS) for host in hosts),
+        any("browser-intake" in host or _host_matches_domain(host, DATADOG_RUM_DOMAINS) for host in hosts),
+        any(_host_matches_domain(host, STRIPE_TELEMETRY_DOMAINS) for host in hosts),
+    )
 
 
 def _inspect_desktop_locale(profile_dir):
@@ -394,26 +366,12 @@ def _inspect_desktop_locale(profile_dir):
     return None
 
 
-def _is_regular_file(path):
-    try:
-        info = os.lstat(path)
-    except FileNotFoundError:
-        return False
-    except (OSError, ValueError):
-        return None
-    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        return None
-    return True
-
-
 def _has_bundled_cli(profile_dir):
     """Detect Desktop-bundled claude-code CLI binaries without following links or emitting paths."""
     root = profile_dir / "claude-code"
-    exists = _safe_exists(root)
-    if exists is False:
-        return False
-    if exists is None or _is_regular_dir(root) is not True:
-        return None
+    kind = _entry_kind(root)
+    if kind != "dir":
+        return False if kind == "absent" else None
     queue = deque([(root, 0)])
     visited = 0
     incomplete = False
@@ -426,18 +384,14 @@ def _has_bundled_cli(profile_dir):
             incomplete = True
             continue
         for child in entries:
-            try:
-                info = child.lstat()
-            except (OSError, ValueError):
-                incomplete = True
-                continue
-            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            kind = _entry_kind(child)
+            if kind in ("link", "absent", None):  # absent: removed since the folder was listed
                 incomplete = True
             elif child.name.lower() in ("claude.exe", "claude"):
-                if stat.S_ISREG(info.st_mode):
+                if kind == "file":
                     return True
                 incomplete = True
-            elif stat.S_ISDIR(info.st_mode):
+            elif kind == "dir":
                 if depth >= MAX_BUNDLED_CLI_DEPTH or visited + len(queue) >= MAX_BUNDLED_CLI_DIRS:
                     incomplete = True
                 else:
@@ -448,17 +402,15 @@ def _has_bundled_cli(profile_dir):
 def _count_cli_telemetry_backlog(cli_dir):
     """Count pending 1p_failed_events.*.json files under ~/.claude/telemetry without reading contents."""
     tel_dir = cli_dir / "telemetry"
-    exists = _safe_exists(tel_dir)
-    if exists is False:
-        return 0
-    if exists is None or _is_regular_dir(tel_dir) is not True:
-        return None
+    kind = _entry_kind(tel_dir)
+    if kind != "dir":
+        return 0 if kind == "absent" else None
     count = 0
     try:
         for entry in tel_dir.iterdir():
             name = entry.name
             if name.startswith("1p_failed_events.") and name.endswith(".json"):
-                if _is_regular_file(entry) is True:
+                if _entry_kind(entry) == "file":
                     count += 1
                     if count >= MAX_TELEMETRY_BACKLOG_SCAN:
                         break
@@ -533,15 +485,12 @@ def _load_project_json(project, relative_path):
     # Treat the explicitly supplied project and its .claude child as entry points, not symlink targets.
     for component in ("", *Path(relative_path).parts[:-1]):
         path = path / component
-        try:
-            info = path.lstat()
-        except FileNotFoundError:
+        kind = _entry_kind(path)
+        if kind == "absent":
             # A missing explicitly selected root is different from an absent optional file.
             return None, "absent" if component else "unreadable"
-        except (OSError, ValueError):
-            return None, "unreadable"
-        if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            return None, "not_regular_file"
+        if kind != "dir":
+            return None, "not_regular_file" if kind else "unreadable"
     return _load_json_file(Path(project) / relative_path)
 
 
@@ -854,78 +803,59 @@ def collect_boundary_audit(
         desktop_msix_present = _has_msix_claude(local_appdata)
     elif sys_name == "Darwin":
         desktop_config_dir = home_dir / "Library" / "Application Support" / "Claude"
-        desktop_appdata_present = _safe_exists(desktop_config_dir)
-        if desktop_appdata_present is True:
-            if _is_regular_dir(desktop_config_dir) is True:
-                desktop_profile_dirs.append(desktop_config_dir)
-            else:
-                desktop_unreadable_roots += 1
+        desktop_appdata_present, desktop_unreadable_roots = _add_profile_root(desktop_config_dir, desktop_profile_dirs)
     elif sys_name == "Linux":
         xdg_config = (env_map.get("XDG_CONFIG_HOME") or "").strip()
         base = Path(xdg_config) if xdg_config else (home_dir / ".config")
         desktop_config_dir = base / "Claude"
-        desktop_appdata_present = _safe_exists(desktop_config_dir)
-        if desktop_appdata_present is True:
-            if _is_regular_dir(desktop_config_dir) is True:
-                desktop_profile_dirs.append(desktop_config_dir)
-            else:
-                desktop_unreadable_roots += 1
+        desktop_appdata_present, desktop_unreadable_roots = _add_profile_root(desktop_config_dir, desktop_profile_dirs)
     else:
         desktop_unreadable_roots += 1
 
     desktop_mcp_count = 0
     desktop_mcp_unreadable = desktop_unreadable_roots
-    ant_did_states = []
-    sentry_states = []
-    fcache_states = []
-    crashpad_states = []
-    sift_states = []
-    datadog_states = []
-    stripe_states = []
-    bundled_cli_states = []
+    desktop_signals = []
     desktop_locale = None
     for profile_dir in desktop_profile_dirs:
         data, state = _load_json_file(profile_dir / "claude_desktop_config.json")
         desktop_mcp_count += _mcp_entry_count(data)
         desktop_mcp_unreadable += int(_mcp_incomplete(data, state))
-        crashpad_states.append(_extract_crashpad_latched(data, state))
-        ant_did_states.append(_safe_exists(profile_dir / "ant-did"))
-        sentry_states.append(_any_switch(
-            _safe_exists(profile_dir / "sentry" / "session.json"),
-            _safe_exists(profile_dir / "sentry" / "scope_v3.json"),
-            _safe_exists(profile_dir / "sentry"),
-        ))
-        fcache_states.append(_safe_exists(profile_dir / "fcache"))
         sift_hit, datadog_hit, stripe_hit = _inspect_desktop_network_state(profile_dir)
-        sift_states.append(sift_hit)
-        datadog_states.append(datadog_hit)
-        stripe_states.append(stripe_hit)
-        bundled_cli_states.append(_has_bundled_cli(profile_dir))
+        desktop_signals.append({
+            "antDidPresent": _safe_exists(profile_dir / "ant-did"),
+            "sentryStatePresent": _any_switch(
+                _safe_exists(profile_dir / "sentry" / "session.json"),
+                _safe_exists(profile_dir / "sentry" / "scope_v3.json"),
+                _safe_exists(profile_dir / "sentry"),
+            ),
+            "fcachePresent": _safe_exists(profile_dir / "fcache"),
+            "crashpadUploadLatched": _extract_crashpad_latched(data, state),
+            "siftBeaconObserved": sift_hit,
+            "datadogRumObserved": datadog_hit,
+            "stripeTelemetryObserved": stripe_hit,
+            "bundledCliPresent": _has_bundled_cli(profile_dir),
+        })
         if desktop_locale is None:
             desktop_locale = _inspect_desktop_locale(profile_dir)
 
-    if desktop_unreadable_roots > 0 or desktop_appdata_present is None:
-        ant_did_states.append(None)
-        sentry_states.append(None)
-        fcache_states.append(None)
-        crashpad_states.append(None)
-        sift_states.append(None)
-        datadog_states.append(None)
-        stripe_states.append(None)
-        bundled_cli_states.append(None)
+    # A root that could not be read may hide any signal.
+    unseen = [None] if desktop_unreadable_roots > 0 or desktop_appdata_present is None else []
+
+    def desktop_signal(name):
+        return _any_switch(*unseen, *(signals[name] for signals in desktop_signals))
 
     inspect_service = _inspect_cowork_vm_service if service_inspector is None else service_inspector
     cowork_vm_service = inspect_service(sys_name)
     desktop_telemetry = {
-        "antDidPresent": _any_switch(*ant_did_states) if ant_did_states else False,
-        "sentryStatePresent": _any_switch(*sentry_states) if sentry_states else False,
-        "fcachePresent": _any_switch(*fcache_states) if fcache_states else False,
-        "crashpadUploadLatched": _any_switch(*crashpad_states) if crashpad_states else False,
-        "siftBeaconObserved": _any_switch(*sift_states) if sift_states else False,
-        "datadogRumObserved": _any_switch(*datadog_states) if datadog_states else False,
-        "stripeTelemetryObserved": _any_switch(*stripe_states) if stripe_states else False,
+        "antDidPresent": desktop_signal("antDidPresent"),
+        "sentryStatePresent": desktop_signal("sentryStatePresent"),
+        "fcachePresent": desktop_signal("fcachePresent"),
+        "crashpadUploadLatched": desktop_signal("crashpadUploadLatched"),
+        "siftBeaconObserved": desktop_signal("siftBeaconObserved"),
+        "datadogRumObserved": desktop_signal("datadogRumObserved"),
+        "stripeTelemetryObserved": desktop_signal("stripeTelemetryObserved"),
         "desktopLocale": desktop_locale,
-        "bundledCliPresent": _any_switch(*bundled_cli_states) if bundled_cli_states else False,
+        "bundledCliPresent": desktop_signal("bundledCliPresent"),
         "coworkVmService": cowork_vm_service,
     }
     cli_telemetry_backlog = _count_cli_telemetry_backlog(cli_dir)

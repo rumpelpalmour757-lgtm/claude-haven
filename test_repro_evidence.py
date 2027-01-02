@@ -19,7 +19,7 @@ class EvidenceCounterexamples(unittest.TestCase):
     def test_reversing_conflicting_rows_must_not_change_the_verdict(self):
         def verdict(rows):
             evidence = {"Firewall": {"ActiveStore": "observed", "Profiles": rows}}
-            return report._evaluate_firewall_check("Windows", evidence)["status"]
+            return report._evaluate_firewall_check("Windows", evidence)[0]
 
         rng = random.Random(SEED)
         pairs = [("Private", False, True)] + [

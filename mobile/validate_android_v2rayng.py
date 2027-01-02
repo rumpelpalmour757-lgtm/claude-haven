@@ -3,9 +3,7 @@
 
 import argparse
 import json
-import os
 from pathlib import Path
-import stat
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -15,7 +13,7 @@ from build_routing import (
     CLAUDE_ECOSYSTEM_DOMAINS,
     unique_json_object,
 )
-from config_snapshot import SnapshotError, checked_stat, local_path
+from config_snapshot import SnapshotError, read_named_file
 from routing_validation import bypass_message, claude_bypass, validate_ecosystem_priority
 
 
@@ -27,13 +25,7 @@ def validate_v2rayng_rules(rules):
     if not isinstance(rules, list) or len(rules) < 8:
         raise ValueError("Expected a JSON array of at least 8 Android v2rayNG routing rules.")
 
-    udp443_idx = None
-    v6_guard_idx = None
-    claude_dom_idx = None
-    claude_v4_idx = None
-    lan_ip_idx = None
-    cn_idx = None
-
+    found = {}  # what a rule provides -> position of the last such rule; for "cn" the first
     index = 0
     try:
         for index, rule in enumerate(rules):
@@ -58,36 +50,33 @@ def validate_v2rayng_rules(rules):
                     raise ValueError(f"Rule {index + 1} contains an unsafe direct catch-all.")
 
             if outbound == "block" and rule.get("network") == "udp" and str(rule.get("port", "")) == "443":
-                udp443_idx = index
+                found["quic"] = index
             if outbound == "block" and set(ANTHROPIC_IPV6_BLOCK).issubset(set(ips)):
-                v6_guard_idx = index
+                found["ipv6"] = index
             if outbound == "proxy" and set(CLAUDE_ECOSYSTEM_DOMAINS).issubset(set(domains)):
-                claude_dom_idx = index
+                found["domains"] = index
             if outbound == "proxy" and set(ANTHROPIC_IPV4_CIDRS).issubset(set(ips)):
-                claude_v4_idx = index
+                found["ipv4"] = index
             if outbound == "direct" and REQUIRED_LAN_IPS.issubset(set(ips)):
-                lan_ip_idx = index
+                found["lan"] = index
             if outbound == "direct" and ("geosite:cn" in domains or "geoip:cn" in ips):
-                if cn_idx is None:
-                    cn_idx = index
+                found.setdefault("cn", index)
     except TypeError:
         # Only input that used to stop with a traceback ends up here: what passed before still passes.
         raise ValueError(f"Rule {index + 1} has a field of the wrong type, such as a number "
                          "where a list of strings belongs.") from None
 
-    if udp443_idx is None:
-        raise ValueError("Missing UDP/443 QUIC block rule.")
-    if v6_guard_idx is None:
-        raise ValueError("Missing Anthropic IPv6 502 guard block rule.")
-    if claude_dom_idx is None:
-        raise ValueError(f"Missing complete {len(CLAUDE_ECOSYSTEM_DOMAINS)}-item Claude ecosystem proxy rule.")
-    if claude_v4_idx is None:
-        raise ValueError("Missing Anthropic IPv4 CIDR (160.79.104.0/21) proxy rule.")
-    if lan_ip_idx is None:
-        raise ValueError("Missing local LAN + 100.64.0.0/10 direct IP rule.")
-    if cn_idx is not None:
-        if not (v6_guard_idx < cn_idx and claude_dom_idx < cn_idx and claude_v4_idx < cn_idx):
-            raise ValueError("Claude ecosystem, IPv4 CIDR, and IPv6 guard rules must precede domestic direct rules.")
+    for role, message in (
+        ("quic", "Missing UDP/443 QUIC block rule."),
+        ("ipv6", "Missing Anthropic IPv6 502 guard block rule."),
+        ("domains", f"Missing complete {len(CLAUDE_ECOSYSTEM_DOMAINS)}-item Claude ecosystem proxy rule."),
+        ("ipv4", "Missing Anthropic IPv4 CIDR (160.79.104.0/21) proxy rule."),
+        ("lan", "Missing local LAN + 100.64.0.0/10 direct IP rule."),
+    ):
+        if role not in found:
+            raise ValueError(message)
+    if max(found["ipv6"], found["domains"], found["ipv4"]) >= found.get("cn", len(rules)):
+        raise ValueError("Claude ecosystem, IPv4 CIDR, and IPv6 guard rules must precede domestic direct rules.")
 
     bypass = claude_bypass(rules)
     if bypass:
@@ -101,25 +90,8 @@ def validate_v2rayng_rules(rules):
 
 
 def read_safe_json(path: Path):
-    raw_local = local_path(path)
-    checked_stat(raw_local)
-    resolved_parent = local_path(raw_local.parent.resolve())
-    safe_path = resolved_parent / raw_local.name
-    info = checked_stat(safe_path)
-    if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024:
-        raise ValueError("Rule file must be a regular local file under 1 MiB.")
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(safe_path, flags)
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ValueError("Rule file is not a regular file.")
-        with os.fdopen(fd, "rb") as stream:
-            fd = -1
-            text = stream.read(1024 * 1024 + 1).decode("utf-8-sig")
-            return json.loads(text, object_pairs_hook=unique_json_object)
-    finally:
-        if fd >= 0:
-            os.close(fd)
+    data = read_named_file(path, 1024 * 1024, "Rule file must be a regular local file under 1 MiB.")
+    return json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique_json_object)
 
 
 def main(argv=None) -> int:

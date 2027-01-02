@@ -48,29 +48,22 @@ try {
 
 function ConvertTo-ValidatedInterfaceAliases {
     param([string[]]$Names)
-    if (-not $Names -or $Names.Count -eq 0) {
+    if (-not $Names) {
         throw 'Supply at least one physical interface alias.'
     }
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    $clean = New-Object 'System.Collections.Generic.List[string]'
     foreach ($name in $Names) {
         if ($null -eq $name -or $name.Length -lt 1 -or $name.Length -gt 128 -or
             $name -cne $name.Trim() -or $name.StartsWith('-') -or
             $name.Equals('any', [StringComparison]::OrdinalIgnoreCase) -or
-            $name -match '[\*\?\[\]`"\\]') {
+            $name -match '[\p{Cc}\*\?\[\]`"\\]') {
             throw 'Use literal interface aliases without wildcards or control characters.'
-        }
-        foreach ($ch in $name.ToCharArray()) {
-            if ([char]::IsControl($ch)) {
-                throw 'Use literal interface aliases without wildcards or control characters.'
-            }
         }
         if (-not $seen.Add($name)) {
             throw 'Interface aliases must be unique.'
         }
-        $clean.Add($name)
     }
-    $sorted = @($clean.ToArray() | Sort-Object { $_.ToLowerInvariant() })
+    $sorted = @($Names | Sort-Object { $_.ToLowerInvariant() })
     ,$sorted
 }
 
@@ -78,33 +71,14 @@ function New-LanDnsGuardPlan {
     param([string[]]$Aliases)
     $validatedAliases = ConvertTo-ValidatedInterfaceAliases -Names $Aliases
     $rules = @(
-        [pscustomobject][ordered]@{
-            Name            = "$Group-IPv4-UDP53"
-            RemoteAddresses = @($LanIPv4Prefixes)
-            Protocol        = 'UDP'
-            RemotePorts     = @('53')
-            LocalPorts      = @()
-        }
-        [pscustomobject][ordered]@{
-            Name            = "$Group-IPv4-TCP53"
-            RemoteAddresses = @($LanIPv4Prefixes)
-            Protocol        = 'TCP'
-            RemotePorts     = @('53')
-            LocalPorts      = @()
-        }
-        [pscustomobject][ordered]@{
-            Name            = "$Group-IPv6-UDP53"
-            RemoteAddresses = @($LanIPv6Prefixes)
-            Protocol        = 'UDP'
-            RemotePorts     = @('53')
-            LocalPorts      = @()
-        }
-        [pscustomobject][ordered]@{
-            Name            = "$Group-IPv6-TCP53"
-            RemoteAddresses = @($LanIPv6Prefixes)
-            Protocol        = 'TCP'
-            RemotePorts     = @('53')
-            LocalPorts      = @()
+        foreach ($name in $KnownNames) {
+            [pscustomobject][ordered]@{
+                Name            = $name
+                RemoteAddresses = @(if ($name -like '*-IPv4-*') { $LanIPv4Prefixes } else { $LanIPv6Prefixes })
+                Protocol        = if ($name -like '*-UDP53') { 'UDP' } else { 'TCP' }
+                RemotePorts     = @('53')
+                LocalPorts      = @()
+            }
         }
     )
     [pscustomobject][ordered]@{
@@ -625,6 +599,14 @@ function Write-GuardLog {
     }
 }
 
+function Write-Result {
+    param([string]$Status, $Fields)
+    # -Action accepts any letter case. The result always shows the documented spelling, the log what was typed.
+    $result = [ordered]@{ Status = $Status; Action = [string](@('Install', 'Suspend', 'Resume') -eq $Action); Group = $Group }
+    foreach ($key in $Fields.Keys) { $result[$key] = $Fields[$key] }
+    [pscustomobject]$result | ConvertTo-Json -Depth 4
+}
+
 function Set-ReleaseMark {
     # Tell a running Watch-WindowsTunnelGuard.ps1 that these rules were switched off by hand, or that
     # this is over. The event exists only while a watcher runs; without one there is nothing to tell.
@@ -665,7 +647,7 @@ function Export-GuardBackup {
 
 function Resolve-TargetAliases {
     if ($IncludeAllPhysicalAdapters) {
-        if ($InterfaceAlias -and $InterfaceAlias.Count -gt 0) {
+        if ($InterfaceAlias) {
             throw 'Use either -InterfaceAlias or -IncludeAllPhysicalAdapters, not both.'
         }
         $physicalAdapters = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop |
@@ -687,7 +669,7 @@ function Resolve-TargetAliases {
 }
 
 $plan = $null
-if ($Action -in @('Preview', 'Install') -or ($Action -eq 'Status' -and ($IncludeAllPhysicalAdapters -or ($InterfaceAlias -and $InterfaceAlias.Count -gt 0)))) {
+if ($Action -in @('Preview', 'Install') -or ($Action -eq 'Status' -and ($IncludeAllPhysicalAdapters -or $InterfaceAlias))) {
     $resolvedAliases = Resolve-TargetAliases
     $plan = New-LanDnsGuardPlan -Aliases $resolvedAliases
 }
@@ -895,42 +877,33 @@ try {
         )
         if ($remainingEnabled.Count) {
             Write-GuardLog 'suspended-other-rules-remain' @{ SuspendedCount = $suspended.Count; RemainingEnabledCount = $remainingEnabled.Count }
-            [pscustomobject][ordered]@{
-                Status                = 'suspended-other-rules-remain'
-                Action                = 'Suspend'
-                Group                 = $Group
+            Write-Result 'suspended-other-rules-remain' ([ordered]@{
                 GuardState            = $guardState
                 SuspendedCount        = $suspended.Count
                 SuspendedNames        = $suspended
                 RemainingEnabledRules = $remainingEnabled
                 NextStep              = 'Inspect the remaining enabled rules and their policy sources with Get-NetFirewallRule -PolicyStore ActiveStore -TracePolicyStore. They may still block DNS.'
                 LogPath               = $logPath
-            } | ConvertTo-Json -Depth 4
+            })
             $exitCode = 2
         } elseif ($ownedAfter.Count -eq 0) {
             Write-GuardLog 'suspend-not-installed' @{}
-            [pscustomobject][ordered]@{
-                Status         = 'not-installed'
-                Action         = 'Suspend'
-                Group          = $Group
+            Write-Result 'not-installed' ([ordered]@{
                 GuardState     = 'not-installed'
                 SuspendedCount = 0
                 SuspendedNames = @()
                 LogPath        = $logPath
-            } | ConvertTo-Json -Depth 4
+            })
         } else {
             $statusName = if ($suspended.Count) { 'suspended' } else { 'already-suspended' }
             Write-GuardLog $statusName @{ SuspendedCount = $suspended.Count; OwnedCount = $ownedAfter.Count }
-            [pscustomobject][ordered]@{
-                Status         = $statusName
-                Action         = 'Suspend'
-                Group          = $Group
+            Write-Result $statusName ([ordered]@{
                 GuardState     = $guardState
                 SuspendedCount = $suspended.Count
                 SuspendedNames = $suspended
                 OwnedCount     = $ownedAfter.Count
                 LogPath        = $logPath
-            } | ConvertTo-Json -Depth 4
+            })
         }
     } elseif ($Action -eq 'Resume') {
         $persisted = @(Get-PolicySet 'PersistentStore')
@@ -942,27 +915,21 @@ try {
         $ownedPersisted = @($persisted | Where-Object { Test-OwnedRule $_ })
         if ($ownedPersisted.Count -eq 0) {
             Write-GuardLog 'not-installed' @{}
-            [pscustomobject][ordered]@{
-                Status     = 'not-installed'
-                Action     = 'Resume'
-                Group      = $Group
+            Write-Result 'not-installed' ([ordered]@{
                 GuardState = 'not-installed'
                 Armed      = $false
                 LogPath    = $logPath
-            } | ConvertTo-Json -Depth 4
+            })
             $exitCode = 2
         } elseif ($ownedPersisted.Count -ne $KnownNames.Count) {
             throw 'LAN DNS Guard installation is incomplete. Run -Action Remove and reinstall.'
         } elseif ($RequireActiveTunnel -and -not (Test-ActiveTunnelRoutePresent)) {
             Write-GuardLog 'resume-deferred-no-tunnel' @{ OwnedCount = $ownedPersisted.Count }
-            [pscustomobject][ordered]@{
-                Status     = 'deferred-no-tunnel'
-                Action     = 'Resume'
-                Group      = $Group
+            Write-Result 'deferred-no-tunnel' ([ordered]@{
                 GuardState = (Get-GuardProtection $ownedPersisted $KnownNames).State
                 Armed      = $false
                 LogPath    = $logPath
-            } | ConvertTo-Json -Depth 4
+            })
             $exitCode = 2
         } else {
             $toEnable = @($ownedPersisted | Where-Object { [string]$_.Enabled -ne 'True' } | ForEach-Object { $_.Name })
@@ -989,10 +956,7 @@ try {
             $statusName = if ($toEnable.Count) { 'resumed' } else { 'already-armed' }
             $protection = Get-GuardProtection $ownedPersistedAfter $KnownNames
             Write-GuardLog $statusName @{ ResumedCount = $toEnable.Count; OwnedCount = $ownedPersistedAfter.Count; GuardState = $protection.State }
-            [pscustomobject][ordered]@{
-                Status                 = $statusName
-                Action                 = 'Resume'
-                Group                  = $Group
+            Write-Result $statusName ([ordered]@{
                 GuardState             = $protection.State
                 ProtectionText         = $protection.Text
                 Scope                  = $ScopeText
@@ -1002,16 +966,13 @@ try {
                 Verified               = $true
                 EffectiveBlockVerified = $false
                 LogPath                = $logPath
-            } | ConvertTo-Json -Depth 4
+            })
             if ($protection.State -ne 'armed') { $exitCode = 2 }
         }
     } elseif ($alreadyInstalled) {
         $protection = Get-GuardProtection $persisted $KnownNames
         Write-GuardLog 'already-installed' @{ InterfaceCount = @($plan.InterfaceAliases).Count; RuleCount = @($plan.Rules).Count }
-        [pscustomobject][ordered]@{
-            Status         = 'already-installed'
-            Action         = 'Install'
-            Group          = $Group
+        Write-Result 'already-installed' ([ordered]@{
             GuardState     = $protection.State
             ProtectionText = $protection.Text
             Scope          = $ScopeText
@@ -1021,20 +982,17 @@ try {
             LogPath        = $logPath
             Verified       = $true
             EffectiveBlockVerified = $false
-        } | ConvertTo-Json -Depth 4
+        })
     } elseif ($alreadyInstalledSuspended) {
         Write-GuardLog 'already-installed-suspended' @{ InterfaceCount = @($plan.InterfaceAliases).Count; RuleCount = @($plan.Rules).Count }
-        [pscustomobject][ordered]@{
-            Status         = 'already-installed-suspended'
-            Action         = 'Install'
-            Group          = $Group
+        Write-Result 'already-installed-suspended' ([ordered]@{
             GuardState     = 'suspended'
             InterfaceCount = @($plan.InterfaceAliases).Count
             RuleCount      = @($plan.Rules).Count
             LogPath        = $logPath
             Verified       = $true
             EffectiveBlockVerified = $false
-        } | ConvertTo-Json -Depth 4
+        })
     } else {
         $backupPath = Join-Path $safeLogDir "CPPEK-LanDnsGuard-before-$stamp.wfw"
         $backupHash = Export-GuardBackup $backupPath $operatorSid
@@ -1072,10 +1030,7 @@ try {
                 BackupSha256   = $backupHash
                 DeferredReason = $deferredReason
             }
-            [pscustomobject][ordered]@{
-                Status                 = 'installed-suspended'
-                Action                 = 'Install'
-                Group                  = $Group
+            Write-Result 'installed-suspended' ([ordered]@{
                 GuardState             = 'suspended'
                 DeferredReason         = $deferredReason
                 InterfaceCount         = @($plan.InterfaceAliases).Count
@@ -1085,7 +1040,7 @@ try {
                 LogPath                = $logPath
                 Verified               = $true
                 EffectiveBlockVerified = $false
-            } | ConvertTo-Json -Depth 4
+            })
         } else {
             Enable-NetFirewallRule -PolicyStore PersistentStore -Name $created -ErrorAction Stop | Out-Null
 
@@ -1104,10 +1059,7 @@ try {
                 RuleCount      = @($plan.Rules).Count
                 BackupSha256   = $backupHash
             }
-            [pscustomobject][ordered]@{
-                Status         = 'installed'
-                Action         = 'Install'
-                Group          = $Group
+            Write-Result 'installed' ([ordered]@{
                 GuardState     = $protection.State
                 ProtectionText = $protection.Text
                 Scope          = $ScopeText
@@ -1119,7 +1071,7 @@ try {
                 LogPath        = $logPath
                 Verified       = $true
                 EffectiveBlockVerified = $false
-            } | ConvertTo-Json -Depth 4
+            })
         }
     }
 } catch {

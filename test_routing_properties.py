@@ -195,7 +195,8 @@ class ExportProperties(unittest.TestCase):
             names.append("keyword:sample")
             self.rng.shuffle(names)
             with self.subTest(seed=SEED, trial=trial, flags=flags), \
-                    patch.object(routing, "CLAUDE_ECOSYSTEM_DOMAINS", names):
+                    patch.multiple(routing, CLAUDE_ECOSYSTEM_DOMAINS=names, CLAUDE_KEYWORDS=("sample",),
+                                   CLAUDE_DOMAIN_NAMES=tuple(n[7:] for n in names if n.startswith("domain:"))):
                 exports = {fmt: routing.export_client_rules(fmt, **flags)[0] for fmt in routing.CLIENT_FORMATS}
                 clash = exports["clash"].splitlines()
                 self.assertEqual(clash[-1], "  - MATCH,PROXY")

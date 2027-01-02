@@ -953,6 +953,26 @@ process.stdout.write(JSON.stringify(data.cases.map((c) => {
   return r.error ? {error: r.error} : {plan: r.previewJson, cmd: app.buildPlannerCommands(r).ksCmd};
 })));
 """
+RANGE_DRIVER = r"""
+$tree = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'kill.ps1'), [ref]$null, [ref]$null)
+foreach ($name in 'ConvertFrom-IPv4UInt32', 'Get-ComplementRanges') {
+    $found = $tree.Find({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq $name }, $true)
+    . ([scriptblock]::Create($found.Extent.Text))
+}
+foreach ($c in $In.cases) { $Out.Add(@(Get-ComplementRanges $c.start $c.end $c.without -AsIPv4:$c.ipv4)) }
+"""
+SUSPEND_DRIVER = MANAGE_DRIVER + r"""
+function Disable-NetFirewallRule {
+    param($PolicyStore, $Name)
+    if ($global:where -eq 'race') { $global:store.Remove($Name) } else { $global:store[$Name].Enabled = 'False' }
+}
+foreach ($case in $In.cases) {
+    $global:store = @{}; $global:where = $case.where
+    foreach ($r in $case.rules) { $global:store[$r.name] = New-StoredRule $r.name $case.group $case.owner $r.on 'Wi-Fi' '10.0.0.0/8' 'UDP' '53' }
+    $r = Invoke-Guard $case.script 'Suspend' $null
+    $Out.Add([ordered]@{ said = $r.said; error = $r.error })
+}
+"""
 SETTINGS_DRIVER = r"""
 foreach ($text in $In.cases) { $settings = $null; . ([scriptblock]::Create($text)); $Out.Add($settings) }
 """
@@ -1308,6 +1328,38 @@ class RuleScriptInvariants(unittest.TestCase):
             self.assertCountEqual(got["InterfaceAlias"], case["aliases"], f"seed={SEED} {case}")
             self.assertEqual((got["UpstreamAddress"], got["UpstreamPort"], got["UpstreamProtocol"]), (case["up"], case["port"], case["proto"]))
             self.assertEqual(set(got.get("DhcpServer") or ()), set(case["dhcp"]))
+
+    def test_excluded_values_leave_the_same_ranges_as_the_python_planner(self):
+        """These ranges become firewall rules. This comparison does not need Windows."""
+        rng, cases = random.Random(SEED), []
+        for ipv4, end in ((False, 65535), (True, 2**32 - 1)):
+            start = 0 if ipv4 else 1
+            sets = [[], [start], [end], [start, end], [start, start + 1], [end - 1, end], [end, start + 2, start, start + 2],
+                    [443], [443, 445], [443, 444], [0]]
+            for _ in range(60 * SCALE):
+                near = rng.randint(start, end)
+                sets.append([rng.choice((rng.randint(start, end), near, min(near + 1, end), min(near + 2, end), start, end))
+                             for _ in range(rng.randint(1, 6))])
+            cases += [dict(start=start, end=end, without=values, ipv4=ipv4) for values in sets]
+        for case, got in zip(cases, run_powershell(RANGE_DRIVER, {"cases": cases}, [("kill.ps1", (ROOT / KILL).read_text(encoding="utf-8-sig"))]), strict=True):
+            render = (lambda n: str(ip_address(n))) if case["ipv4"] else str
+            want = build_kill_switch._ranges(case["start"], case["end"], sorted(set(case["without"])), render)
+            self.assertEqual(got, want, f"seed={SEED} {case}")
+
+    def test_kill_switch_suspend_results_keep_their_fields(self):
+        names = sorted(KILL_SET)
+        group, owner = OWNERS[KILL]
+        cases = [dict(script=KILL, group=group, owner=owner, where=where, rules=[dict(name=n, on=n in on) for n in names] if on is not None else [])
+                 for where, on in (("", None), ("", ()), ("", names), ("", names[:1]), ("race", names))]
+        # In the last case another program deletes each rule right after it was switched off.
+        want = [("not-installed", "not-installed", [], 0), ("already-suspended", "suspended", [], 12), ("suspended", "suspended", names, 12),
+                ("suspended", "suspended", names[:1], 12), ("not-installed", "not-installed", [], 0)]
+        for (status, guard, suspended, count), got in zip(want, run_manage(SUSPEND_DRIVER, cases), strict=True):
+            self.assertIsNone(got["error"])
+            said = got["said"]
+            self.assertEqual(list(said), ["Status", "GuardState", "SuspendedRules", "OwnedRuleCount", "LogPath"])
+            self.assertEqual((said["Status"], said["GuardState"], sorted(said["SuspendedRules"]), said["OwnedRuleCount"]), (status, guard, suspended, count))
+            self.assertTrue(said["LogPath"])
 
     def test_addresses_routes_times_and_wlan_states(self):
         """Probe URLs never point inside; split defaults of two tunnels are never joined; a time without a zone

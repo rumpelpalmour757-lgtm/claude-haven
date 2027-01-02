@@ -118,27 +118,18 @@ function Get-ComplementRanges {
     param([int64]$Start, [int64]$End, [int64[]]$Exclusions, [switch]$AsIPv4)
     $result = New-Object 'System.Collections.Generic.List[string]'
     $lower = $Start
-    foreach ($value in ($Exclusions | Sort-Object -Unique)) {
+    # End + 1 acts as one more excluded value, so the loop also writes the last range.
+    foreach ($value in (@($Exclusions | Sort-Object -Unique) + ($End + 1))) {
         if ($lower -lt $value) {
-            $hi = $value - 1
+            $low = $lower
+            $high = $value - 1
             if ($AsIPv4) {
-                $loStr = ConvertFrom-IPv4UInt32 ([uint32]$lower)
-                $hiStr = ConvertFrom-IPv4UInt32 ([uint32]$hi)
-                $result.Add($(if ($lower -eq $hi) { $loStr } else { "$loStr-$hiStr" }))
-            } else {
-                $result.Add($(if ($lower -eq $hi) { "$lower" } else { "$lower-$hi" }))
+                $low = ConvertFrom-IPv4UInt32 ([uint32]$low)
+                $high = ConvertFrom-IPv4UInt32 ([uint32]$high)
             }
+            $result.Add($(if ($low -eq $high) { "$low" } else { "$low-$high" }))
         }
         $lower = $value + 1
-    }
-    if ($lower -le $End) {
-        if ($AsIPv4) {
-            $loStr = ConvertFrom-IPv4UInt32 ([uint32]$lower)
-            $hiStr = ConvertFrom-IPv4UInt32 ([uint32]$End)
-            $result.Add($(if ($lower -eq $End) { $loStr } else { "$loStr-$hiStr" }))
-        } else {
-            $result.Add($(if ($lower -eq $End) { "$lower" } else { "$lower-$End" }))
-        }
     }
     @($result.ToArray())
 }
@@ -400,7 +391,6 @@ function Set-PrivateFileAcl {
 
 function Get-RedactedPlanSummary {
     param($Plan)
-    if ($null -eq $Plan) { return $null }
     [pscustomobject][ordered]@{
         SchemaVersion    = $Plan.SchemaVersion
         InterfaceCount   = @($Plan.InterfaceAliases).Count
@@ -1002,28 +992,21 @@ try {
                 LogPath               = $logPath
             } | ConvertTo-Json -Depth 5
             $exitCode = 2
-        } elseif ($ownedAfter.Count -eq 0) {
-            Write-GuardLog 'suspend-not-installed' @{}
-            [pscustomobject][ordered]@{
-                Status         = 'not-installed'
-                GuardState     = 'not-installed'
-                SuspendedRules = @()
-                OwnedRuleCount = 0
-                LogPath        = $logPath
-            } | ConvertTo-Json -Depth 5
-        } elseif ($suspended.Count -eq 0) {
-            Write-GuardLog 'already-suspended' @{ OwnedRuleCount = $ownedAfter.Count }
-            [pscustomobject][ordered]@{
-                Status         = 'already-suspended'
-                GuardState     = $guardState
-                SuspendedRules = @()
-                OwnedRuleCount = $ownedAfter.Count
-                LogPath        = $logPath
-            } | ConvertTo-Json -Depth 5
         } else {
-            Write-GuardLog 'suspended' @{ SuspendedCount = $suspended.Count; Rules = $suspended }
+            if ($ownedAfter.Count -eq 0) {
+                $statusName = 'not-installed'
+                # Another program may have deleted the rules after they were switched off.
+                $suspended = @()
+                Write-GuardLog 'suspend-not-installed' @{}
+            } elseif ($suspended.Count -eq 0) {
+                $statusName = 'already-suspended'
+                Write-GuardLog $statusName @{ OwnedRuleCount = $ownedAfter.Count }
+            } else {
+                $statusName = 'suspended'
+                Write-GuardLog $statusName @{ SuspendedCount = $suspended.Count; Rules = $suspended }
+            }
             [pscustomobject][ordered]@{
-                Status         = 'suspended'
+                Status         = $statusName
                 GuardState     = $guardState
                 SuspendedRules = $suspended
                 OwnedRuleCount = $ownedAfter.Count
@@ -1158,12 +1141,10 @@ try {
             $rollback = 'incomplete-run-Remove-locally'
         }
     }
-    if ($null -ne $logWriter) {
-        try {
-            Write-GuardLog 'failed' @{ Rollback = $rollback; ErrorType = $original.Exception.GetType().Name }
-        } catch {
-            # Report the log path and rollback finding even if the log disk failed.
-        }
+    try {
+        Write-GuardLog 'failed' @{ Rollback = $rollback; ErrorType = $original.Exception.GetType().Name }
+    } catch {
+        # Report the log path and rollback finding even if the log disk failed.
     }
     $logText = if ($logPath) { $logPath } else { 'none' }
     throw "$($original.Exception.Message) Rollback: $rollback. Log: $logText"

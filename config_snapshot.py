@@ -89,11 +89,10 @@ def tolerate_unencodable_output():
     Chinese Windows), which has no simplified Chinese characters. Printing such a path
     after a finished backup used to fail and report the backup as stopped.
     """
-    if hasattr(sys.stdout, "reconfigure"):
-        try:
-            sys.stdout.reconfigure(errors="backslashreplace")
-        except (AttributeError, ValueError, OSError):
-            pass
+    try:
+        sys.stdout.reconfigure(errors="backslashreplace")
+    except (AttributeError, ValueError, OSError):
+        pass
 
 
 def describe_names(names, limit=5):
@@ -413,6 +412,40 @@ def checked_stat(path):
     if stat.S_ISREG(entry.st_mode) and getattr(entry, "st_nlink", 1) > 1:
         raise SnapshotError("The path contains a hard-linked file.")
     return entry
+
+
+def read_checked_file(path, info, limit):
+    """Read at most limit + 1 bytes of the file that checked_stat described in info, so the caller sees a file
+    that is too large or grew. Return None if it is not a regular file, or if something else is there now."""
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    flags = os.O_RDONLY
+    for name in ("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY", "O_CLOEXEC"):  # O_NONBLOCK: never wait on a named pipe
+        flags |= getattr(os, name, 0)
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
+        # Both checks: a pipe can get the number of a file that was just deleted.
+        if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(info, opened):
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            return stream.read(limit + 1)
+    finally:
+        os.close(fd)
+
+
+def read_named_file(value, limit, problem, *, strict=False):
+    """Read a file named by the user. Its folder may be a link, the file itself may not. ValueError(problem) if refused.
+
+    strict=False keeps Windows drives working that cannot tell the final name of a folder.
+    """
+    path = local_path(value)
+    checked_stat(path)
+    path = local_path(path.parent.resolve(strict=strict)) / path.name
+    info = checked_stat(path)
+    if info.st_size > limit or (data := read_checked_file(path, info, limit)) is None or len(data) > limit:
+        raise ValueError(problem)
+    return data
 
 
 def check_ancestors(path, *, allow_missing=False):

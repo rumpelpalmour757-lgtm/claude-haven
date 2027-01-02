@@ -2,14 +2,16 @@
 """Generate or check v2rayN routing rules, or audit domain-list coverage offline."""
 
 import argparse
+import io
 import json
 import os
 from pathlib import Path
 import re
-import stat
 import sys
 
-from config_snapshot import SnapshotError, check_ancestors, checked_stat, local_path
+from config_snapshot import (
+    SnapshotError, check_ancestors, checked_stat, local_path, read_checked_file, read_named_file,
+)
 
 
 # List the intended ranges explicitly. Broad reserved-range datasets can
@@ -64,6 +66,12 @@ CLAUDE_ECOSYSTEM_DOMAINS = [
     "domain:goodstack.io",
     "domain:goodstack.org",
 ]
+CLAUDE_DOMAIN_NAMES = tuple(
+    item.removeprefix("domain:") for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("domain:")
+)
+CLAUDE_KEYWORDS = tuple(
+    item.removeprefix("keyword:") for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("keyword:")
+)
 
 # Anthropic official IPv4 allocation (AS399358).
 ANTHROPIC_IPV4_CIDRS = [
@@ -91,15 +99,8 @@ def _read_domain_entries(path):
     try:
         path = local_path(path)
         check_ancestors(path.parent)
-        info = checked_stat(path)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_DOMAIN_FILE_BYTES:
-            raise ValueError
-        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        with os.fdopen(os.open(path, flags), "rb") as stream:
-            if not os.path.samestat(info, os.fstat(stream.fileno())):
-                raise ValueError
-            data = stream.read(MAX_DOMAIN_FILE_BYTES + 1)
-        if len(data) > MAX_DOMAIN_FILE_BYTES:
+        info, limit = checked_stat(path), MAX_DOMAIN_FILE_BYTES
+        if info.st_size > limit or (data := read_checked_file(path, info, limit)) is None or len(data) > limit:
             raise ValueError
         return data.decode("utf-8-sig").splitlines()
     except (OSError, RuntimeError, SnapshotError, ValueError):
@@ -161,9 +162,13 @@ def ecosystem_prefix():
     return [dict(rule, enabled=True) for rule in rules]
 
 
-def build_rules(external_first_xray=False, global_proxy=False, claude_ecosystem=False):
+def _refuse_both_modes(external_first_xray, global_proxy):
     if external_first_xray and global_proxy:
         raise ValueError("Choose either --external-first-xray or --global-proxy, not both.")
+
+
+def build_rules(external_first_xray=False, global_proxy=False, claude_ecosystem=False):
+    _refuse_both_modes(external_first_xray, global_proxy)
     rules = [
         {"remarks": "Local domains", "domain": ["geosite:private"], "outboundTag": "direct"},
         {"remarks": "Local address ranges", "ip": list(LOCAL_NETWORKS), "outboundTag": "direct"},
@@ -203,16 +208,9 @@ def validate_rules(rules, external_first_xray=False, global_proxy=False, claude_
 CLIENT_FORMATS = ("v2rayn", "v2rayng", "clash", "singbox")
 
 
-def _split_ecosystem_entries():
-    domains = [item.split(":", 1)[1] for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("domain:")]
-    keywords = [item.split(":", 1)[1] for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("keyword:")]
-    return domains, keywords
-
-
 def build_v2rayng_rules(external_first_xray=False, global_proxy=False, claude_ecosystem=True):
     """Build compact Android v2rayNG rule array (matches bundled mobile/8-rule layout in split+eco mode)."""
-    if external_first_xray and global_proxy:
-        raise ValueError("Choose either --external-first-xray or --global-proxy, not both.")
+    _refuse_both_modes(external_first_xray, global_proxy)
     rules = []
     if claude_ecosystem:
         # Domain proxy precedes Anthropic IPv6 IP block so IPOnDemand never blocks Claude domains.
@@ -241,11 +239,9 @@ def build_v2rayng_rules(external_first_xray=False, global_proxy=False, claude_ec
 
 def build_clash_yaml(external_first_xray=False, global_proxy=False, claude_ecosystem=True, proxy_group="PROXY"):
     """Render a deterministic Clash / Mihomo YAML `rules:` block without external YAML deps."""
-    if external_first_xray and global_proxy:
-        raise ValueError("Choose either --external-first-xray or --global-proxy, not both.")
+    _refuse_both_modes(external_first_xray, global_proxy)
     if not isinstance(proxy_group, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", proxy_group):
         raise ValueError("proxy_group must be 1-40 ASCII characters from [A-Za-z0-9._-].")
-    domains, keywords = _split_ecosystem_entries()
     mode = "global" if global_proxy else ("external-first" if external_first_xray else "split-cn")
     lines = [
         f"# Clash / Mihomo routing snippet (mode: {mode}, claude_ecosystem: {str(bool(claude_ecosystem)).lower()})",
@@ -257,9 +253,9 @@ def build_clash_yaml(external_first_xray=False, global_proxy=False, claude_ecosy
         # Before the domain rules: a sniffed Claude domain would otherwise bypass this block.
         for cidr6 in ANTHROPIC_IPV6_BLOCK:
             lines.append(f"  - IP-CIDR6,{cidr6},REJECT,no-resolve")
-        for dom in domains:
+        for dom in CLAUDE_DOMAIN_NAMES:
             lines.append(f"  - DOMAIN-SUFFIX,{dom},{proxy_group}")
-        for kw in keywords:
+        for kw in CLAUDE_KEYWORDS:
             lines.append(f"  - DOMAIN-KEYWORD,{kw},{proxy_group}")
         for cidr in ANTHROPIC_IPV4_CIDRS:
             lines.append(f"  - IP-CIDR,{cidr},{proxy_group},no-resolve")
@@ -283,20 +279,18 @@ def build_singbox_route(external_first_xray=False, global_proxy=False, claude_ec
     otherwise match the proxy rule first and bypass the IPv6 block. Domain rules need the sniff
     action because TUN connections carry only an IP address.
     """
-    if external_first_xray and global_proxy:
-        raise ValueError("Choose either --external-first-xray or --global-proxy, not both.")
-    domains, keywords = _split_ecosystem_entries()
+    _refuse_both_modes(external_first_xray, global_proxy)
     rules = []
     if claude_ecosystem:
         rules.append({"network": "udp", "port": [443], "action": "reject"})
         rules.append({"ip_cidr": list(ANTHROPIC_IPV6_BLOCK), "action": "reject"})
     rules.append({"action": "sniff"})
     if claude_ecosystem:
-        eco_rule = {"domain_suffix": domains}
-        if keywords:
-            eco_rule["domain_keyword"] = keywords
-        eco_rule["outbound"] = "proxy"
-        rules.append(eco_rule)
+        rules.append({
+            "domain_suffix": list(CLAUDE_DOMAIN_NAMES),
+            "domain_keyword": list(CLAUDE_KEYWORDS),
+            "outbound": "proxy",
+        })
         rules.append({"ip_cidr": list(ANTHROPIC_IPV4_CIDRS), "outbound": "proxy"})
     # Named LAN destinations can arrive without an IP. Keep this independent of external rule sets.
     rules.append({"domain_suffix": ["lan", "local", "localhost", "home.arpa"], "outbound": "direct"})
@@ -339,6 +333,19 @@ def unique_json_object(pairs):
             raise ValueError("A JSON object contains a duplicate field.")
         result[key] = value
     return result
+
+
+def _write_new_file(path, content):
+    """Create a local file. An existing file or link is never replaced."""
+    raw_out = local_path(path)
+    if os.path.lexists(raw_out):
+        raise FileExistsError("Output already exists.")
+    resolved_parent = local_path(raw_out.parent.resolve(strict=True))
+    out_path = resolved_parent / raw_out.name
+    if os.path.lexists(out_path):
+        raise FileExistsError("Output already exists.")
+    with out_path.open("x", encoding="utf-8", newline="\n") as destination:
+        destination.write(content)
 
 
 def main(argv=None):
@@ -411,38 +418,16 @@ def main(argv=None):
                 if not content.endswith("\n"):
                     sys.stdout.write("\n")
             else:
-                raw_out = local_path(args.output)
-                if os.path.lexists(raw_out):
-                    raise FileExistsError("Output already exists.")
-                resolved_parent = local_path(raw_out.parent.resolve(strict=True))
-                out_path = resolved_parent / raw_out.name
-                if os.path.lexists(out_path):
-                    raise FileExistsError("Output already exists.")
-                with out_path.open("x", encoding="utf-8", newline="\n") as destination:
-                    destination.write(content)
+                _write_new_file(args.output, content)
                 print(f"Exported {args.client_format} routing rules. No client settings were applied.")
         elif args.action == "generate":
-            raw_out = local_path(args.output)
-            if os.path.lexists(raw_out):
-                raise FileExistsError("Output already exists.")
-            resolved_parent = local_path(raw_out.parent.resolve(strict=True))
-            out_path = resolved_parent / raw_out.name
-            if os.path.lexists(out_path):
-                raise FileExistsError("Output already exists.")
             rules = build_rules(args.external_first_xray, args.global_proxy, claude_ecosystem=args.claude_ecosystem)
-            with out_path.open("x", encoding="utf-8", newline="\n") as destination:
-                json.dump(rules, destination, ensure_ascii=False, indent=2)
-                destination.write("\n")
+            _write_new_file(args.output, json.dumps(rules, ensure_ascii=False, indent=2) + "\n")
             print("Created a new routing template. No client settings were applied.")
         else:
-            raw_in = local_path(args.input)
-            checked_stat(raw_in)
-            resolved_parent = local_path(raw_in.parent.resolve(strict=True))
-            in_path = resolved_parent / raw_in.name
-            info = checked_stat(in_path)
-            if not stat.S_ISREG(info.st_mode) or info.st_size > 16 * 1024 * 1024:
-                raise ValueError("Input must be a regular local file.")
-            with in_path.open(encoding="utf-8-sig") as source:
+            data = read_named_file(args.input, 16 * 1024 * 1024, "Input must be a regular local file.", strict=True)
+            # Text mode counts a Windows line end as one character in error messages.
+            with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig") as source:
                 rules = json.load(source, object_pairs_hook=unique_json_object)
             validate_rules(rules, args.external_first_xray, args.global_proxy, claude_ecosystem=args.claude_ecosystem)
             print("Rule array matches the package template. Live routing was not tested.")

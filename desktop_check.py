@@ -151,14 +151,11 @@ def exit_worker(messages):
 
 def save_share(path, result):
     """Create a fresh, owner-only HTML file. Never replace an existing destination."""
-    target = Path(path).absolute()
-    if target.suffix.casefold() != ".html" or ":" in target.name or ".." in target.parts:
-        raise ValueError("Choose a new HTML file")
-    _publish_export(target, result.share_html.encode("utf-8"))
+    save_exported_routing(path, result.share_html, ".html")
 
 
 def save_exported_routing(path, content, expected_ext):
-    """Create a fresh routing rule file (.json or .yaml). Never overwrite existing files."""
+    """Create a fresh, owner-only file with this extension. Never overwrite existing files."""
     target = Path(path).absolute()
     if target.suffix.casefold() != expected_ext.casefold() or ":" in target.name or ".." in target.parts:
         raise ValueError(f"Choose a new {expected_ext} file")

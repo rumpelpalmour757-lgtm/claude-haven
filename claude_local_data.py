@@ -272,11 +272,7 @@ def _find_inline_secrets(document):
         elif isinstance(node, str) and _string_has_secret(node):
             findings.append(path)
         stack.extend(child for child in reversed(children) if isinstance(child[0], (_JsonPairs, list)))
-    unique = []
-    for item in findings:
-        if item not in unique:
-            unique.append(item)
-    return unique
+    return list(dict.fromkeys(findings))
 
 
 def _format_key_path(path):

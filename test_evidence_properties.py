@@ -25,7 +25,7 @@ class EvidenceProperties(unittest.TestCase):
     def test_dns_only_counts_unique_complete_adapter_families_as_static(self):
         def evaluate(rows):
             data = dict(AdapterResolvers="observed", SystemRegistrations="observed", Interfaces=rows)
-            result = report._evaluate_dns_check({"Dns": data})
+            result = report._make_check("system_dns_observations", *report._evaluate_dns_check({"Dns": data}))
             self.assertEqual(result["status"], "unknown")  # registrations never prove live transport
             return result["evidenceTier"]
 

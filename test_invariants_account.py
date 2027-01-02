@@ -23,6 +23,7 @@ import zipfile
 
 import account_review as review
 import audit_account_export as audit
+from build_routing import CLAUDE_ECOSYSTEM_DOMAINS
 import claude_local_data as local
 from config_snapshot import SnapshotError
 import risk_model as risk
@@ -642,7 +643,7 @@ class RiskProperties(Properties):
                 self.rng.choice(rules)["outboundTag"] = self.rng.choice((None, "PROXY", 5, CANARY))
             elif change == "part":
                 domains = next(r["domain"] for r in rules if protections["domains"](r))
-                domains.remove(self.rng.choice(risk.CLAUDE_ECOSYSTEM_DOMAINS))
+                domains.remove(self.rng.choice(CLAUDE_ECOSYSTEM_DOMAINS))
             with self.subTest(seed=SEED, file=name, change=change):
                 result = risk.inspect_routing_file(self.folder([("r.json", rules)]) / "r.json")
                 self.assertEqual(result["valid"], change is None)

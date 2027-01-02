@@ -31,7 +31,8 @@ import audit_account_export as export_audit
 from build_routing import (
     ANTHROPIC_IPV4_CIDRS,
     ANTHROPIC_IPV6_BLOCK,
-    CLAUDE_ECOSYSTEM_DOMAINS,
+    CLAUDE_DOMAIN_NAMES,
+    CLAUDE_KEYWORDS,
     unique_json_object,
 )
 from config_snapshot import (
@@ -39,6 +40,7 @@ from config_snapshot import (
     check_ancestors,
     checked_stat,
     local_path,
+    read_checked_file,
     restrict_private_permissions,
     tolerate_unencodable_output,
 )
@@ -89,16 +91,6 @@ FIXED_BLIND_SPOTS = [
     },
 ]
 
-_CLAUDE_DOMAINS = tuple(
-    item.split(":", 1)[1].lower()
-    for item in CLAUDE_ECOSYSTEM_DOMAINS
-    if item.startswith("domain:")
-)
-_CLAUDE_KEYWORDS = tuple(
-    item.split(":", 1)[1].lower()
-    for item in CLAUDE_ECOSYSTEM_DOMAINS
-    if item.startswith("keyword:")
-)
 _ANTHROPIC_NETS = tuple(
     ipaddress.ip_network(cidr) for cidr in (*ANTHROPIC_IPV4_CIDRS, *ANTHROPIC_IPV6_BLOCK)
 )
@@ -115,18 +107,9 @@ def _read_safe_bytes(path: Path, max_bytes: int) -> bytes:
         info = checked_stat(checked)
         if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > max_bytes:
             raise RiskModelError("Input file must be a non-empty regular local file within size limits.")
-        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(checked, flags)
-        try:
-            opened = os.fstat(fd)
-            if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(info, opened):
-                raise RiskModelError("Input file changed or is not a regular local file.")
-            with os.fdopen(fd, "rb") as stream:
-                fd = -1
-                data = stream.read(max_bytes + 1)
-        finally:
-            if fd >= 0:
-                os.close(fd)
+        data = read_checked_file(checked, info, max_bytes)
+        if data is None:
+            raise RiskModelError("Input file changed or is not a regular local file.")
     except RiskModelError:
         raise
     except (OSError, RuntimeError, SnapshotError, ValueError):
@@ -173,24 +156,19 @@ def _is_claude_target(host: str) -> bool:
         pass
     else:
         return any(addr in net for net in _ANTHROPIC_NETS if net.version == addr.version)
-    if any(low == dom or low.endswith("." + dom) for dom in _CLAUDE_DOMAINS):
+    if any(low == dom or low.endswith("." + dom) for dom in CLAUDE_DOMAIN_NAMES):
         return True
-    return any(key in low for key in _CLAUDE_KEYWORDS)
+    return any(key in low for key in CLAUDE_KEYWORDS)
 
 
 def inspect_vaccess_logs(paths) -> dict:
     """Scan local Xray Vaccess logs offline for Claude ecosystem outbound tags only."""
-    files_read = 0
+    paths = list(paths)
     lines_scanned = 0
-    matched_total = 0
-    proxy_hits = 0
-    direct_hits = 0
-    block_hits = 0
-    other_hits = 0
+    hits = {"proxyHits": 0, "directHits": 0, "blockHits": 0, "otherHits": 0}
 
     for raw_path in paths:
         data = _read_safe_bytes(Path(raw_path), MAX_LOG_BYTES)
-        files_read += 1
         for line in data.decode("utf-8", errors="replace").splitlines():
             lines_scanned += 1
             match = VACCESS_LINE_RE.search(line)
@@ -199,26 +177,22 @@ def inspect_vaccess_logs(paths) -> dict:
             host = _extract_host(match.group("target"))
             if not _is_claude_target(host):
                 continue
-            matched_total += 1
             route = match.group("route")
             out_tag = route.split("->")[-1].split(">>")[-1].strip().lower()
             if out_tag == "direct":
-                direct_hits += 1
+                hits["directHits"] += 1
             elif out_tag == "block":
-                block_hits += 1
+                hits["blockHits"] += 1
             elif out_tag == "proxy":
-                proxy_hits += 1
+                hits["proxyHits"] += 1
             else:
-                other_hits += 1
+                hits["otherHits"] += 1
 
     return {
-        "filesRead": files_read,
+        "filesRead": len(paths),
         "linesScanned": lines_scanned,
-        "claudeMatchedConnections": matched_total,
-        "proxyHits": proxy_hits,
-        "directHits": direct_hits,
-        "blockHits": block_hits,
-        "otherHits": other_hits,
+        "claudeMatchedConnections": sum(hits.values()),
+        **hits,
     }
 
 
@@ -314,14 +288,14 @@ def evaluate_risk(
     case_tag=None,
 ) -> dict:
     """Compute the transparent v1 heuristic risk assessment and redacted feature row."""
-    if billing_window not in BILLING_WINDOWS:
-        raise RiskModelError(f"Unsupported billing_window: {billing_window}")
-    if payment_channel not in PAYMENT_CHANNELS:
-        raise RiskModelError(f"Unsupported payment_channel: {payment_channel}")
-    if outcome not in OUTCOMES:
-        raise RiskModelError(f"Unsupported outcome: {outcome}")
-    if appeal_result not in APPEAL_RESULTS:
-        raise RiskModelError(f"Unsupported appeal_result: {appeal_result}")
+    for name, value, allowed in (
+        ("billing_window", billing_window, BILLING_WINDOWS),
+        ("payment_channel", payment_channel, PAYMENT_CHANNELS),
+        ("outcome", outcome, OUTCOMES),
+        ("appeal_result", appeal_result, APPEAL_RESULTS),
+    ):
+        if value not in allowed:
+            raise RiskModelError(f"Unsupported {name}: {value}")
     if case_tag is not None and (not isinstance(case_tag, str) or not CASE_TAG_RE.fullmatch(case_tag)):
         raise RiskModelError("case_tag must be 1-40 ASCII characters from [A-Za-z0-9._-].")
 

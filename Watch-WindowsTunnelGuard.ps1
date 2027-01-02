@@ -691,69 +691,45 @@ function Resolve-GuardDecision {
         [bool]$ManageKillSwitch,
         [string]$ObservationIssue = ''
     )
+    $lanDns = 'Suspended'
+    $killSwitch = 'Armed'
+    $remaining = 0
     if ($PauseActive) {
-        return [pscustomobject][ordered]@{
-            State                 = 'Paused'
-            DesiredLanDnsGuard    = 'Suspended'
-            DesiredKillSwitch     = if ($ManageKillSwitch) { 'Suspended' } else { 'Unchanged' }
-            Reason                = 'pause-marker-active'
-            GraceSecondsRemaining = 0
-        }
-    }
-    if ($ObservationIssue) {
-        return [pscustomobject][ordered]@{
-            State                 = 'ObservationUnknown'
-            DesiredLanDnsGuard    = 'Unchanged'
-            DesiredKillSwitch     = if ($ManageKillSwitch) { 'Armed' } else { 'Unchanged' }
-            Reason                = $ObservationIssue
-            GraceSecondsRemaining = 0
-        }
-    }
-    if (-not $HasUpstream) {
-        return [pscustomobject][ordered]@{
-            State                 = 'WaitingForNetwork'
-            DesiredLanDnsGuard    = 'Suspended'
-            DesiredKillSwitch     = 'Unchanged'
-            Reason                = 'no-upstream-route'
-            GraceSecondsRemaining = 0
-        }
-    }
-    # Only positive portal evidence suspends. Unknown (every probe failed) falls through to the
-    # tunnel checks below, so an armed kill switch stays armed while the tunnel is down.
-    if ($PortalStatus -eq 'Portal') {
-        return [pscustomobject][ordered]@{
-            State                 = 'CaptivePortal'
-            DesiredLanDnsGuard    = 'Suspended'
-            DesiredKillSwitch     = if ($ManageKillSwitch) { 'Suspended' } else { 'Unchanged' }
-            Reason                = "captive-portal-$($PortalStatus.ToLowerInvariant())"
-            GraceSecondsRemaining = 0
-        }
-    }
-    if (-not $TunnelActive) {
-        return [pscustomobject][ordered]@{
-            State                 = 'TunnelInactive'
-            DesiredLanDnsGuard    = 'Suspended'
-            DesiredKillSwitch     = if ($ManageKillSwitch) { 'Armed' } else { 'Unchanged' }
-            Reason                = 'tunnel-route-absent'
-            GraceSecondsRemaining = 0
-        }
-    }
-    if ($SecondsSinceSettle -lt $GraceSeconds) {
+        $state = 'Paused'
+        $killSwitch = 'Suspended'
+        $reason = 'pause-marker-active'
+    } elseif ($ObservationIssue) {
+        $state = 'ObservationUnknown'
+        $lanDns = 'Unchanged'
+        $reason = $ObservationIssue
+    } elseif (-not $HasUpstream) {
+        $state = 'WaitingForNetwork'
+        $killSwitch = 'Unchanged'
+        $reason = 'no-upstream-route'
+    } elseif ($PortalStatus -eq 'Portal') {
+        # Only positive portal evidence suspends. Unknown (every probe failed) falls through to the
+        # tunnel checks below, so an armed kill switch stays armed while the tunnel is down.
+        $state = 'CaptivePortal'
+        $killSwitch = 'Suspended'
+        $reason = 'captive-portal-portal'
+    } elseif (-not $TunnelActive) {
+        $state = 'TunnelInactive'
+        $reason = 'tunnel-route-absent'
+    } elseif ($SecondsSinceSettle -lt $GraceSeconds) {
+        $state = 'Settling'
+        $reason = 'network-settling-grace-period'
         $remaining = [Math]::Max(1, [int][Math]::Ceiling($GraceSeconds - $SecondsSinceSettle))
-        return [pscustomobject][ordered]@{
-            State                 = 'Settling'
-            DesiredLanDnsGuard    = 'Suspended'
-            DesiredKillSwitch     = if ($ManageKillSwitch) { 'Armed' } else { 'Unchanged' }
-            Reason                = 'network-settling-grace-period'
-            GraceSecondsRemaining = $remaining
-        }
+    } else {
+        $state = 'Armed'
+        $lanDns = 'Armed'
+        $reason = 'tunnel-and-network-ready'
     }
     [pscustomobject][ordered]@{
-        State                 = 'Armed'
-        DesiredLanDnsGuard    = 'Armed'
-        DesiredKillSwitch     = if ($ManageKillSwitch) { 'Armed' } else { 'Unchanged' }
-        Reason                = 'tunnel-and-network-ready'
-        GraceSecondsRemaining = 0
+        State                 = $state
+        DesiredLanDnsGuard    = $lanDns
+        DesiredKillSwitch     = if ($ManageKillSwitch) { $killSwitch } else { 'Unchanged' }
+        Reason                = $reason
+        GraceSecondsRemaining = $remaining
     }
 }
 
@@ -904,16 +880,15 @@ function Sync-OwnedGroupState {
         [Threading.EventWaitHandle]$ReleaseMark,
         [switch]$AllowIncomplete
     )
-    if ($DesiredState -eq 'Unchanged') {
-        return [pscustomobject][ordered]@{
-            Group         = $TargetGroup
-            DesiredState  = $DesiredState
-            Result        = 'unchanged'
-            ToggledCount  = 0
-            OwnedCount    = $null
-            ForeignRules  = @()
-        }
+    $sync = [pscustomobject][ordered]@{
+        Group         = $TargetGroup
+        DesiredState  = $DesiredState
+        Result        = 'unchanged'
+        ToggledCount  = 0
+        OwnedCount    = $null
+        ForeignRules  = @()
     }
+    if ($DesiredState -eq 'Unchanged') { return $sync }
 
     $mutexName = Get-GroupMutexName $TargetGroup
     $mutex = [Threading.Mutex]::new($false, $mutexName)
@@ -933,6 +908,8 @@ function Sync-OwnedGroupState {
         $owned = @($all | Where-Object { Test-OwnedGroupRule $_ $TargetGroup $ExpectedOwner $KnownNames })
         $foreignNames = @($all | Where-Object { -not (Test-OwnedGroupRule $_ $TargetGroup $ExpectedOwner $KnownNames) } |
             ForEach-Object { [string]$_.Name } | Sort-Object -Unique)
+        $sync.OwnedCount = $owned.Count
+        $sync.ForeignRules = $foreignNames
 
         # Only the Watch loop passes -Memory. Has someone switched the rules off by hand?
         $byHand = ''
@@ -956,103 +933,48 @@ function Sync-OwnedGroupState {
             $Memory.Off = $offKey
         }
         if ($byHand) {
-            return [pscustomobject][ordered]@{
-                Group         = $TargetGroup
-                DesiredState  = $DesiredState
-                Result        = $byHand
-                ToggledCount  = 0
-                OwnedCount    = $owned.Count
-                ForeignRules  = $foreignNames
-            }
+            $sync.Result = $byHand
+            return $sync
         }
 
         if ($DesiredState -eq 'Armed') {
             if ($foreignNames.Count -gt 0) {
-                return [pscustomobject][ordered]@{
-                    Group         = $TargetGroup
-                    DesiredState  = $DesiredState
-                    Result        = 'foreign-rules-skipped'
-                    ToggledCount  = 0
-                    OwnedCount    = $owned.Count
-                    ForeignRules  = $foreignNames
-                }
+                $sync.Result = 'foreign-rules-skipped'
+                return $sync
             }
             if ($owned.Count -eq 0) {
-                return [pscustomobject][ordered]@{
-                    Group         = $TargetGroup
-                    DesiredState  = $DesiredState
-                    Result        = 'not-installed'
-                    ToggledCount  = 0
-                    OwnedCount    = 0
-                    ForeignRules  = @()
-                }
+                $sync.Result = 'not-installed'
+                return $sync
             }
             $toEnable = @($owned | Where-Object { [string]$_.Enabled -ne 'True' } | ForEach-Object { $_.Name })
             # Like Resume: a set with missing rules is not switched on as if it were whole. Rules
             # that are already on stay on. -AllowIncomplete is for ending a suspension that this
             # script made itself, where staying off would be worse.
             if (-not $AllowIncomplete -and @(Get-MissingRuleNames $owned $KnownNames).Count) {
-                return [pscustomobject][ordered]@{
-                    Group         = $TargetGroup
-                    DesiredState  = $DesiredState
-                    Result        = 'rules-missing'
-                    ToggledCount  = 0
-                    OwnedCount    = $owned.Count
-                    ForeignRules  = @()
-                }
+                $sync.Result = 'rules-missing'
+                return $sync
             }
             if ($toEnable.Count -gt 0) {
                 Enable-NetFirewallRule -PolicyStore PersistentStore -Name $toEnable -ErrorAction Stop | Out-Null
-                return [pscustomobject][ordered]@{
-                    Group         = $TargetGroup
-                    DesiredState  = $DesiredState
-                    Result        = 'armed'
-                    ToggledCount  = $toEnable.Count
-                    OwnedCount    = $owned.Count
-                    ForeignRules  = @()
-                }
+                $sync.Result = 'armed'
+                $sync.ToggledCount = $toEnable.Count
             }
-            return [pscustomobject][ordered]@{
-                Group         = $TargetGroup
-                DesiredState  = $DesiredState
-                Result        = 'unchanged'
-                ToggledCount  = 0
-                OwnedCount    = $owned.Count
-                ForeignRules  = @()
-            }
+            return $sync
         }
 
         # DesiredState -eq 'Suspended': always suspend owned rules even if foreign rules exist.
         if ($owned.Count -eq 0) {
-            return [pscustomobject][ordered]@{
-                Group         = $TargetGroup
-                DesiredState  = $DesiredState
-                Result        = 'not-installed'
-                ToggledCount  = 0
-                OwnedCount    = 0
-                ForeignRules  = $foreignNames
-            }
+            $sync.Result = 'not-installed'
+            return $sync
         }
         $toDisable = @($owned | Where-Object { [string]$_.Enabled -eq 'True' } | ForEach-Object { $_.Name })
         if ($toDisable.Count -gt 0) {
             Disable-NetFirewallRule -PolicyStore PersistentStore -Name $toDisable -ErrorAction Stop | Out-Null
-            return [pscustomobject][ordered]@{
-                Group         = $TargetGroup
-                DesiredState  = $DesiredState
-                Result        = if ($foreignNames.Count -gt 0) { 'foreign-rules-skipped' } else { 'suspended' }
-                ToggledCount  = $toDisable.Count
-                OwnedCount    = $owned.Count
-                ForeignRules  = $foreignNames
-            }
+            $sync.Result = 'suspended'
+            $sync.ToggledCount = $toDisable.Count
         }
-        return [pscustomobject][ordered]@{
-            Group         = $TargetGroup
-            DesiredState  = $DesiredState
-            Result        = if ($foreignNames.Count -gt 0) { 'foreign-rules-skipped' } else { 'unchanged' }
-            ToggledCount  = 0
-            OwnedCount    = $owned.Count
-            ForeignRules  = $foreignNames
-        }
+        if ($foreignNames.Count -gt 0) { $sync.Result = 'foreign-rules-skipped' }
+        $sync
     } finally {
         if ($owns) { $mutex.ReleaseMutex() }
         $mutex.Dispose()
@@ -1272,8 +1194,8 @@ function Test-RecordOwnerAlive {
 }
 
 function Read-KillSwitchSuspensionRecord {
-    # $null when there is no record. Otherwise Valid (parsed as JSON), Foreign, OwnerAlive, Expired,
-    # OneShot, Reason and Stale (one of ours whose writer is gone, or expired, or unreadable).
+    # $null when there is no record. Otherwise Valid (parsed as JSON), Foreign, Expired, OneShot, Reason
+    # and Stale (one of ours whose writer is gone, or expired, or unreadable).
     # A one-shot record (written by SyncOnce, which exits at once) is stale only once it expires.
     # A record that is a link is never read through; it counts as an unreadable record of ours.
     param([string]$Path)
@@ -1314,7 +1236,6 @@ function Read-KillSwitchSuspensionRecord {
     [pscustomobject][ordered]@{
         Valid      = $valid
         Foreign    = $foreign
-        OwnerAlive = $alive
         Expired    = $expired
         OneShot    = ($valid -and $oneShot)
         Reason     = $reason
@@ -1451,6 +1372,27 @@ function Resolve-StaleKillSwitchSuspension {
     "restored-$($sync.Result)"
 }
 
+function Get-OneShotObservation {
+    # One observation and its decision for Evaluate and SyncOnce. Neither has earlier checks to wait
+    # for, so the grace period counts as over.
+    param([bool]$PauseActive)
+    $upstream = Get-GuardObservation
+    $portalStatus = if ($upstream.HasUpstream -and -not $upstream.Issue -and $probeUrls.Count -gt 0 -and -not $PauseActive) {
+        Test-CaptivePortal204 -ProbeUrls $probeUrls
+    } else {
+        'Skipped'
+    }
+    $decision = Resolve-GuardDecision `
+        -PauseActive $PauseActive `
+        -ObservationIssue $upstream.Issue -HasUpstream ([bool]$upstream.HasUpstream) `
+        -PortalStatus $portalStatus `
+        -TunnelActive ([bool]$upstream.TunnelActive) `
+        -SecondsSinceSettle $GraceSeconds `
+        -GraceSeconds $GraceSeconds `
+        -ManageKillSwitch $ManageKillSwitch.IsPresent
+    [pscustomobject]@{ Upstream = $upstream; PortalStatus = $portalStatus; Decision = $decision }
+}
+
 # CPPEK-WATCHER-ENTRY
 Import-Module NetSecurity -ErrorAction Stop
 
@@ -1458,23 +1400,10 @@ $probeUrls = @(Resolve-PortalProbeUrls -Preset $PortalPreset -CustomUrls $Portal
 
 if ($Action -eq 'Evaluate') {
     $pauseActive = Test-PauseMarkerActive -Path $PauseFilePath -ReadOnly
-    $upstream = Get-GuardObservation
-    $portalStatus = if ($upstream.HasUpstream -and -not $upstream.Issue -and $probeUrls.Count -gt 0 -and -not $pauseActive) {
-        Test-CaptivePortal204 -ProbeUrls $probeUrls
-    } else {
-        'Skipped'
-    }
-    $tunnelActive = $upstream.TunnelActive
-    $decision = Resolve-GuardDecision `
-        -PauseActive $pauseActive `
-        -ObservationIssue $upstream.Issue -HasUpstream ([bool]$upstream.HasUpstream) `
-        -PortalStatus $portalStatus `
-        -TunnelActive ([bool]$tunnelActive) `
-        -SecondsSinceSettle $GraceSeconds `
-        -GraceSeconds $GraceSeconds `
-        -ManageKillSwitch $ManageKillSwitch.IsPresent
+    $seen = Get-OneShotObservation $pauseActive
+    $upstream = $seen.Upstream
+    $decision = $seen.Decision
 
-    $recordState = 'unknown'
     try {
         $record = Read-KillSwitchSuspensionRecord (Join-Path $LogDirectory $KillSwitchRecordName)
         $recordState = if ($null -eq $record) {
@@ -1505,8 +1434,8 @@ if ($Action -eq 'Evaluate') {
         HasUpstream          = $upstream.HasUpstream
         NetworkSignature     = $upstream.NetworkSignature
         HasWlan              = $upstream.HasWlan
-        PortalStatus         = $portalStatus
-        TunnelActive         = $tunnelActive
+        PortalStatus         = $seen.PortalStatus
+        TunnelActive         = $upstream.TunnelActive
         NcsiActiveProbing    = (Get-NcsiActiveProbingState)
         RecommendedDecision  = $decision
         LanDnsGuardState     = (Get-GroupObservedState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames)
@@ -1558,21 +1487,9 @@ try {
     if ($Action -eq 'SyncOnce') {
         $staleResult = Resolve-StaleKillSwitchSuspension -State $killSwitchState -Adopt $ManageKillSwitch.IsPresent -Writer $logWriter
         $pauseActive = Test-PauseMarkerActive -Path $PauseFilePath
-        $upstream = Get-GuardObservation
-        $portalStatus = if ($upstream.HasUpstream -and -not $upstream.Issue -and $probeUrls.Count -gt 0 -and -not $pauseActive) {
-            Test-CaptivePortal204 -ProbeUrls $probeUrls
-        } else {
-            'Skipped'
-        }
-        $tunnelActive = $upstream.TunnelActive
-        $decision = Resolve-GuardDecision `
-            -PauseActive $pauseActive `
-            -ObservationIssue $upstream.Issue -HasUpstream ([bool]$upstream.HasUpstream) `
-            -PortalStatus $portalStatus `
-            -TunnelActive ([bool]$tunnelActive) `
-            -SecondsSinceSettle $GraceSeconds `
-            -GraceSeconds $GraceSeconds `
-            -ManageKillSwitch $ManageKillSwitch.IsPresent
+        $seen = Get-OneShotObservation $pauseActive
+        $upstream = $seen.Upstream
+        $decision = $seen.Decision
 
         # A one-shot run cannot end a portal suspension after -PortalSuspendMaxSeconds, so SyncOnce
         # never suspends the kill switch for a portal. A taken-over suspension that this decision
@@ -1603,8 +1520,8 @@ try {
         Write-WatcherLog $logWriter 'synced' @{
             State            = $decision.State
             NetworkSignature = $upstream.NetworkSignature
-            PortalStatus     = $portalStatus
-            TunnelActive     = $tunnelActive
+            PortalStatus     = $seen.PortalStatus
+            TunnelActive     = $upstream.TunnelActive
             LanDnsResult     = $lanSync.Result
             KillSwitchResult = $ksSync.Result
         }
@@ -1614,8 +1531,8 @@ try {
             PauseMarkerActive = $pauseActive
             HasUpstream      = $upstream.HasUpstream
             NetworkSignature = $upstream.NetworkSignature
-            PortalStatus     = $portalStatus
-            TunnelActive     = $tunnelActive
+            PortalStatus     = $seen.PortalStatus
+            TunnelActive     = $upstream.TunnelActive
             Decision         = $decision
             KillSwitchDesired = $ksDesired
             LanDnsGuardSync  = $lanSync
@@ -1718,27 +1635,23 @@ try {
                     }
                 }
                 $pauseActive = Test-PauseMarkerActive -Path $PauseFilePath
+                $issue = ''
+                $hasUpstream = $false
+                $portalForDecision = 'Skipped'
+                $sinceSettle = 0
+                $sigForLog = 'none'
+                $portalForLog = 'Skipped'
+                $tunnelForLog = $false
                 if ($pauseActive) {
                     $observationUnknown = $false
                     $lastRouteKey = $null
                     $lastSignature = $null
                     $portalHijackStreak = 0
                     $inCaptivePortal = $false
-                    $decision = Resolve-GuardDecision `
-                        -PauseActive $true `
-                        -HasUpstream $false `
-                        -PortalStatus 'Skipped' `
-                        -TunnelActive $false `
-                        -SecondsSinceSettle 0 `
-                        -GraceSeconds $GraceSeconds `
-                        -ManageKillSwitch $ManageKillSwitch.IsPresent
-                    $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
-                    $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
-                    $sigForLog = 'none'
-                    $portalForLog = 'Skipped'
-                    $tunnelForLog = $false
                 } else {
                     $upstream = Get-GuardObservation
+                    $issue = $upstream.Issue
+                    $tunnelForLog = $upstream.TunnelActive
                     # Remember the current observation even if the subsequent rule sync fails.
                     $observationUnknown = [bool]$upstream.Issue
                     if ($observationUnknown -or -not $upstream.HasUpstream) {
@@ -1753,29 +1666,10 @@ try {
                         # An unreadable poll re-arms protection. Keep only a confirmed
                         # portal for a fresh probe on return, with its original deadline.
                         $portalHijackStreak = 0
-                        $portalForLog = 'Skipped'
-                        $tunnelForLog = $upstream.TunnelActive
-                        $sigForLog = 'none'
-                        $decision = Resolve-GuardDecision `
-                            -ObservationIssue $upstream.Issue `
-                            -PauseActive $false `
-                            -HasUpstream $false `
-                            -PortalStatus 'Skipped' `
-                            -TunnelActive $false `
-                            -SecondsSinceSettle 0 `
-                            -GraceSeconds $GraceSeconds `
-                            -ManageKillSwitch $ManageKillSwitch.IsPresent
-                        # The pause is over. Restore only a suspension held by this
-                        # watcher before connectivity returns between polls.
-                        if ($ManageKillSwitch -and $killSwitchState.Suspended -and $decision.DesiredKillSwitch -eq 'Unchanged') {
-                            $decision.DesiredKillSwitch = 'Armed'
-                        }
-                        $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
-                        $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
                     } else {
+                        $hasUpstream = $true
                         $sigForLog = $upstream.NetworkSignature
                         $portalStatus = 'Skipped'
-                        $portalForDecision = 'Skipped'
                         if ($lastSignature -ne $upstream.NetworkSignature) {
                             $isInitial = ($null -eq $lastSignature)
                             # Invalidate the old route before a firewall read can throw.
@@ -1805,48 +1699,39 @@ try {
                             # threw, retry even when the new tunnel is not up yet.
                             $lastSignature = $upstream.NetworkSignature
                         } elseif ($inCaptivePortal) {
-                            if ($probeUrls.Count -gt 0) {
-                                $portalStatus = Test-CaptivePortal204 -ProbeUrls $probeUrls
-                                $lastPortalRecheckAt = Get-WatcherElapsedSeconds
-                                if ($portalStatus -eq 'Open') {
-                                    $inCaptivePortal = $false
-                                    $portalHijackStreak = 0
-                                } elseif ($portalStatus -ne 'Portal') {
-                                    # The portal evidence is gone (every probe failed or answered
-                                    # oddly): stop suspending and fall back to the tunnel checks.
-                                    $inCaptivePortal = $false
-                                    $portalHijackStreak = 0
-                                } elseif (((Get-WatcherElapsedSeconds) - $portalEnteredAt) -ge $PortalSuspendMaxSeconds) {
-                                    # A portal suspension never lasts longer than -PortalSuspendMaxSeconds.
-                                    # Networks that answer every probe with 200 or a redirect would
-                                    # otherwise keep the guards open; this network is not treated
-                                    # as a portal again until the watcher sees another network.
-                                    # The decision then follows the tunnel checks: with
-                                    # -ManageKillSwitch the kill switch is re-armed; the LAN DNS
-                                    # guard stays suspended until the tunnel is up and settled.
-                                    $inCaptivePortal = $false
-                                    $portalHijackStreak = 0
-                                    $portalSuppressedSignature = $upstream.NetworkSignature
-                                    Write-WatcherLog $logWriter 'portal-suspension-expired' @{
-                                        Iteration = $iterations
-                                        PortalSuspendMaxSeconds = $PortalSuspendMaxSeconds
-                                    }
-                                    Write-WatcherWarning "The captive-portal suspension reached -PortalSuspendMaxSeconds ($PortalSuspendMaxSeconds s); it is no longer treated as a portal, and this network is not treated as one again until the watcher sees another network. The kill switch is re-armed if -ManageKillSwitch is set; CPPEK-LanDnsGuard-v1 stays suspended until the tunnel is up. To log in to a portal that takes longer, use -PauseFilePath with an expiresAt time."
-                                } else {
-                                    $portalForDecision = 'Portal'
-                                }
-                            } else {
+                            # Only entered with probe URLs, and with $portalHijackStreak already 0. Whatever
+                            # ends it, the grace period starts again below: $lastRouteKey is $null here.
+                            $portalStatus = Test-CaptivePortal204 -ProbeUrls $probeUrls
+                            $lastPortalRecheckAt = Get-WatcherElapsedSeconds
+                            if ($portalStatus -ne 'Portal') {
+                                # The portal is open, or its evidence is gone (every probe failed or
+                                # answered oddly): stop suspending and go by the tunnel checks.
                                 $inCaptivePortal = $false
+                            } elseif (((Get-WatcherElapsedSeconds) - $portalEnteredAt) -ge $PortalSuspendMaxSeconds) {
+                                # A portal suspension never lasts longer than -PortalSuspendMaxSeconds.
+                                # Networks that answer every probe with 200 or a redirect would
+                                # otherwise keep the guards open; this network is not treated
+                                # as a portal again until the watcher sees another network.
+                                # The decision then follows the tunnel checks: with
+                                # -ManageKillSwitch the kill switch is re-armed; the LAN DNS
+                                # guard stays suspended until the tunnel is up and settled.
+                                $inCaptivePortal = $false
+                                $portalSuppressedSignature = $upstream.NetworkSignature
+                                Write-WatcherLog $logWriter 'portal-suspension-expired' @{
+                                    Iteration = $iterations
+                                    PortalSuspendMaxSeconds = $PortalSuspendMaxSeconds
+                                }
+                                Write-WatcherWarning "The captive-portal suspension reached -PortalSuspendMaxSeconds ($PortalSuspendMaxSeconds s); it is no longer treated as a portal, and this network is not treated as one again until the watcher sees another network. The kill switch is re-armed if -ManageKillSwitch is set; CPPEK-LanDnsGuard-v1 stays suspended until the tunnel is up. To log in to a portal that takes longer, use -PauseFilePath with an expiresAt time."
+                            } else {
+                                $portalForDecision = 'Portal'
                             }
                         } else {
-                            $tunnelNow = $upstream.TunnelActive
-                            if ($probeUrls.Count -gt 0 -and $tunnelNow -and
+                            if ($probeUrls.Count -gt 0 -and $upstream.TunnelActive -and
                                 $portalSuppressedSignature -ne $upstream.NetworkSignature -and
                                 (((Get-WatcherElapsedSeconds) - $lastPortalRecheckAt) -ge $PortalRecheckSeconds)) {
                                 $lastPortalRecheckAt = Get-WatcherElapsedSeconds
-                                $midProbe = Test-CaptivePortal204 -ProbeUrls $probeUrls
-                                $portalStatus = $midProbe
-                                if ($midProbe -eq 'Portal') {
+                                $portalStatus = Test-CaptivePortal204 -ProbeUrls $probeUrls
+                                if ($portalStatus -eq 'Portal') {
                                     $portalHijackStreak += 1
                                     if ($portalHijackStreak -ge 2) {
                                         $inCaptivePortal = $true
@@ -1860,7 +1745,6 @@ try {
                             }
                         }
 
-                        $tunnelForLog = $upstream.TunnelActive
                         $portalForLog = $portalStatus
                         # A stable Wi-Fi route does not imply the TUN stayed up. Start
                         # the clock on its first complete sample, including after a
@@ -1878,20 +1762,28 @@ try {
                         $lastElapsed = $elapsed
                         # A small forward correction to the wall clock is not time spent settling.
                         $sinceSettle = $elapsed - $networkSettledAt
-                        $decision = Resolve-GuardDecision `
-                            -PauseActive $false `
-                            -HasUpstream $true `
-                            -PortalStatus $portalForDecision `
-                            -TunnelActive $tunnelForLog `
-                            -SecondsSinceSettle $sinceSettle `
-                            -GraceSeconds $GraceSeconds `
-                            -ManageKillSwitch $ManageKillSwitch.IsPresent
-                        # Track grace independently of the last successfully reported state.
-                        $settling = $decision.State -eq 'Settling'
-                        $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
-                        $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
                     }
                 }
+
+                $decision = Resolve-GuardDecision `
+                    -PauseActive $pauseActive `
+                    -ObservationIssue $issue `
+                    -HasUpstream $hasUpstream `
+                    -PortalStatus $portalForDecision `
+                    -TunnelActive ([bool]$tunnelForLog) `
+                    -SecondsSinceSettle $sinceSettle `
+                    -GraceSeconds $GraceSeconds `
+                    -ManageKillSwitch $ManageKillSwitch.IsPresent
+                # Track grace independently of the last successfully reported state.
+                if ($hasUpstream) { $settling = $decision.State -eq 'Settling' }
+                # For the no-network case only (no other decision leaves a managed kill switch
+                # 'Unchanged'). The pause or portal is over: restore a suspension held by this
+                # watcher before connectivity returns between polls.
+                if ($ManageKillSwitch -and $killSwitchState.Suspended -and $decision.DesiredKillSwitch -eq 'Unchanged') {
+                    $decision.DesiredKillSwitch = 'Armed'
+                }
+                $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
+                $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
 
                 # Reading every rule and its adapters takes a moment, so this runs when something
                 # changed and otherwise once a minute.
@@ -1930,14 +1822,10 @@ try {
                 $consecutiveFailures += 1
                 $failureRecord = $_
                 $failure = $failureRecord.Exception.Message
-                try {
-                    Write-WatcherLog $logWriter 'iteration-failed' @{
-                        Iteration           = $iterations
-                        ErrorType           = $failureRecord.Exception.GetType().Name
-                        ConsecutiveFailures = $consecutiveFailures
-                    }
-                } catch {
-                    # The warning below still reaches the console.
+                Write-WatcherLog $logWriter 'iteration-failed' @{
+                    Iteration           = $iterations
+                    ErrorType           = $failureRecord.Exception.GetType().Name
+                    ConsecutiveFailures = $consecutiveFailures
                 }
                 Write-WatcherWarning "Check $iterations failed ($consecutiveFailures in a row): $failure"
                 # Stop only if no check has ever succeeded (a wrong parameter, for example). Once the
@@ -1976,7 +1864,7 @@ try {
                 }
             } catch {
                 Write-WatcherWarning "Could not re-arm CPPEK-KillSwitch-v1, which this watcher had suspended ($($_.Exception.Message)). Re-arm it with Manage-WindowsKillSwitch.ps1 -Action Resume."
-                try { Write-WatcherLog $logWriter 'exit-rearm-warning' @{ ErrorType = $_.Exception.GetType().Name } } catch {}
+                Write-WatcherLog $logWriter 'exit-rearm-warning' @{ ErrorType = $_.Exception.GetType().Name }
             }
         }
         $killSwitchState.Done = $true
