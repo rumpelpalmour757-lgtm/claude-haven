@@ -73,6 +73,9 @@ class AndroidSetupTests(unittest.TestCase):
         self.assertIn('没有改动', text)
         web.assert_not_called()
         self.assertFalse(self.installs())
+        # Installed is not configured: the eight names of this repository must be compared on the phone.
+        self.assertIn('规则还没有导入', text)
+        self.assertLess(text.index('1. Block QUIC'), text.index('8. Proxy Fallback'))
 
     def test_refused_install_is_reported(self):
         self.state['install'] = False

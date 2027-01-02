@@ -12,9 +12,9 @@ permissions:
 jobs:
   emulator:
     if: github.repository == 'rumpelpalmour757-lgtm/claude-haven'
-    name: 安卓模拟器，检查与安装
+    name: 安卓模拟器，安装、导入规则、换网与重启
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,5 +39,5 @@ jobs:
             -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
             'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-      - name: 检查并安装
+      - name: 安装、扫码导入、断线恢复与回滚
         run: python3 -B tools/ci/android_live.py

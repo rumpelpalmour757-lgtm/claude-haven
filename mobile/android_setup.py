@@ -5,6 +5,7 @@ subscriptions or the clipboard, and never touches an existing installation.
 """
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -83,11 +84,20 @@ def download(abi, folder):
     return target
 
 
+def next_steps():
+    """The computer cannot write or read the rules. The person scans the code and compares these names."""
+    rules = json.loads(Path(__file__).with_name('android-v2rayng-claude-routing.json').read_bytes())
+    return ('规则还没有导入，v2rayNG 现在用的可能是自带的那一套。请在手机的「路由设置」里，从二维码导入 '
+            'mobile/android-v2rayng-claude-routing-qr.png，再核对从上到下正好是：\n'
+            + '\n'.join(f"  {n}. {rule['remarks']}" for n, rule in enumerate(rules, 1))
+            + '\n然后自己导入订阅、选节点、点启动并允许 VPN。')
+
+
 def run(args):
     tool = find_adb(args.adb)
     serial = choose(adb(tool, 'devices').stdout.decode('utf-8', 'replace'))
     if installed(tool, serial):
-        print('手机里已经有 v2rayNG，没有改动。可以直接在手机上导入订阅。')
+        print('手机里已经有 v2rayNG，没有改动。\n' + next_steps())
         return 0
     abi = next((a for a in shell(tool, serial, 'getprop', 'ro.product.cpu.abilist').split(',') if a in APKS), None)
     if abi is None:
@@ -103,8 +113,7 @@ def run(args):
     if not installed(tool, serial):
         raise Stop('没有装上。请看手机上的提示，小米等手机要在开发者选项里打开「USB 安装」。')
     adb(tool, 'shell', 'monkey', '-p', PACKAGE, '-c', 'android.intent.category.LAUNCHER', '1', serial=serial)
-    print('已装好并打开 v2rayNG。\n'
-          '接下来请在手机上自己导入订阅，扫仓库里的规则二维码，选节点、点启动并允许 VPN。用完记得关掉 USB 调试。')
+    print('已装好并打开 v2rayNG。\n' + next_steps() + '\n用完记得关掉 USB 调试。')
     return 0
 
 
