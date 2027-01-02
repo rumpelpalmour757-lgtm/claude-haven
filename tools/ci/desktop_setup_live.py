@@ -62,8 +62,8 @@ def absent():
         (PROGRAMS / name).unlink()
 
 
-def failed_install_undoes_itself():
-    # Stop the new background check as soon as it starts, so setup cannot confirm it.
+def interrupted(expected):
+    """Run setup while the new background check is stopped as soon as it starts, so it cannot be confirmed."""
     stop = threading.Event()
 
     def interfere():
@@ -72,10 +72,36 @@ def failed_install_undoes_itself():
     thread = threading.Thread(target=interfere)
     thread.start()
     try:
-        run(SETUP, 25)
+        run(SETUP, expected)
     finally:
         stop.set()
         thread.join()
+
+
+def update():
+    """The same file again: a failure puts the old program back, success keeps the person's choices."""
+    choices = LOCAL / 'Claude Haven/state.json'
+    choices.parent.mkdir(exist_ok=True)
+    choices.write_text('{"ready": true, "remind": false}')
+    marker = EXE.stat().st_ino
+    interrupted(25)
+    assert EXE.stat().st_ino == marker and listed() and LINKS[0].exists()
+    powershell('Start-ScheduledTask -TaskName ClaudeHavenMachineWatch')
+    time.sleep(10)
+    fresh_status()
+    LINKS[1].unlink()
+    run(SETUP, 0)
+    assert EXE.stat().st_ino != marker and listed() and LINKS[0].exists() and not LINKS[1].exists()
+    assert json.loads(choices.read_text())['remind'] is False
+    assert not [p.name for p in PROGRAMS.iterdir() if p.name.startswith('Haven-')]
+    print('PASS update in place keeps choices, and a failed update puts the old version back', flush=True)
+    run(FOLDER / '卸载.exe', 0)
+    absent()
+    run(SETUP, 0)
+
+
+def failed_install_undoes_itself():
+    interrupted(25)
     absent()
     print('PASS a failed installation removes everything it added', flush=True)
 
@@ -280,12 +306,12 @@ def main():
         assert all(link.exists() for link in LINKS)
         entry = listed()
         assert entry['UninstallString'] == f'"{FOLDER / "卸载.exe"}"' and entry['DisplayName'] == 'Claude Haven', entry
-        run(SETUP, 21)
         run(FOLDER / '专用保护.exe', 30)
         before = fresh_status()
         time.sleep(28)
         assert fresh_status() > before
-        print('PASS Settings entry, duplicate refusal and background check', flush=True)
+        print('PASS Settings entry, guard tool refusal and background check', flush=True)
+        update()
         first_run()
         pages()
         network()

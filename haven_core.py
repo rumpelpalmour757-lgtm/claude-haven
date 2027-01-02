@@ -24,17 +24,16 @@ import webbrowser
 import claude_local_data
 import config_snapshot
 import exit_check
+import machine_inventory
 import machine_setup
 from config_snapshot import SnapshotError
 
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 HOST, WAIT = "example.com", 5
 HIDDEN = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
-CLIENTS = {
-    "v2rayn": "v2rayN", "clash-verge": "Clash Verge", "clash verge": "Clash Verge", "flclash": "FlClash",
-    "clash-nyanpasu": "Clash Nyanpasu", "nekoray": "NekoRay", "nekobox": "NekoBox", "hiddify": "Hiddify",
-    "sing-box": "sing-box", "mihomo": "Mihomo", "verge-mihomo": "Mihomo", "xray": "Xray",
-}
+# Programs that carry other programs' traffic. Names are those the older pages already know.
+CLIENTS = {name: title for name, title in {**machine_inventory._LAUNCHERS, **machine_inventory._CORES}.items()
+           if name not in ("cage", "tailscaled")} | {"clash verge": "Clash Verge"}
 PAGES = {
     "v2rayn": "https://github.com/2dust/v2rayN/releases/latest",
     "killswitch": "https://github.com/rumpelpalmour757-lgtm/claude-haven/blob/main/WINDOWS-KILL-SWITCH.md",
@@ -43,7 +42,7 @@ PAGES = {
 
 
 def powershell(script, *, timeout=30, env=None):
-    """Windows' own PowerShell, no profile, no window, no module folders of the person."""
+    """With the person's own environment, which an installer needs. Local queries use machine_runtime.ps."""
     root = config_snapshot._trusted_windows_system_root()
     clean = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
     return subprocess.run(
@@ -478,7 +477,8 @@ def guard_state():
     if not WINDOWS:
         return "none"
     try:
-        answer = powershell("$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue';" + _GUARD_STATE)
+        import machine_runtime
+        answer = machine_runtime.ps(_GUARD_STATE).decode("ascii", "replace")
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     return answer if answer in ("absent", "on", "paused") else None

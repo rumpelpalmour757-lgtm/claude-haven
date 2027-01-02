@@ -403,8 +403,7 @@ internal static class Setup
         Local(Desktop);
         stage = 21;
         Require(!Exists(Install) && !Exists(Shortcuts[0]) && !Listed() && Task() == null,
-                "这台电脑已经装过 Claude Haven，没有改动。要更新，请先在「设置 > 应用」里卸载旧版。"
-                + "v0.9.0 请用原压缩包里的「卸载.exe」。");
+                "这台电脑有旧版 Claude Haven，没有改动。v0.9.0 请先用原压缩包里的「卸载.exe」移除，再装这一版。");
         string id = Guid.NewGuid().ToString("N"), staging = Path.Combine(Programs, "Haven-" + id);
         int copied = 0;
         bool state = false, marked = false, registered = false, listed = false;
@@ -494,6 +493,85 @@ internal static class Setup
             return true;
         }
         finally { NetApiBufferFree(buffer); }
+    }
+
+    // An earlier one-file version, whose program this setup can replace. Older packages need their own remover.
+    static bool Updatable() { return Exists(Install) && Exists(Remover) && Exists(Receipt) && Listed() && Task() != null; }
+
+    static void WaitForWindow()
+    {
+        var timer = Stopwatch.StartNew();
+        for (;;)
+        {
+            var running = Processes();
+            bool open = (running & Running.Other) != 0;
+            if (!open && (running & Running.Guard) == 0) return;
+            if (timer.Elapsed.TotalSeconds < 15 && (!open || !quiet)) { Thread.Sleep(250); continue; }
+            throw new Failure(open ? "Claude Haven 窗口还开着。请关闭后再试一次。"
+                                   : "专用保护进程仍在运行，没有改动程序文件。");
+        }
+    }
+
+    // Set the old program aside whole, install, and put it back if anything goes wrong.
+    static void UpdateApp()
+    {
+        stage = 50;
+        Local(Install);
+        string id = ReadSmall(Receipt);
+        Require(Regex.IsMatch(id, @"^[a-f0-9]{32}\z"), "安装记录无效。");
+        Watch(id);
+        CheckListed(id);
+        var listing = new Dictionary<string, object>();
+        using (var root = Machine())
+        using (var key = root.OpenSubKey(AppsKey))
+            foreach (string name in key.GetValueNames()) listing[name] = key.GetValue(name);
+        Version old;
+        Require(Version.TryParse(listing["DisplayVersion"] as string, out old)
+                && old <= new Version(Self.GetName().Version.ToString(3)), "已经装着更新的版本，没有改动。");
+        stage = 51;
+        Require(!Exists(Path.Combine(Programs, "ClaudeHavenAccountGuard")), "专用账户保护开着。请先在旧版工具里撤销，再更新。");
+        Require(!OwnsNetwork(id), "整机网络正由 Claude Haven 管理。请先在旧版工具里撤销，再更新。");
+        stage = 42;
+        WaitForWindow();
+        stage = 52;
+        string aside = Path.Combine(Programs, "Haven-" + Guid.NewGuid().ToString("N"));
+        var links = Shortcuts.Where(Exists).ToList();
+        Stop(id);
+        bool moved = false;
+        try
+        {
+            Directory.Move(Install, aside);
+            moved = true;
+            foreach (string path in links) DropShortcut(path, id);
+            Unlist(id);
+            InstallApp();
+        }
+        catch
+        {
+            int failed = stage;
+            stage = 53;
+            if (moved) Directory.Move(aside, Install);
+            if (!Listed()) using (var root = Machine())
+            using (var key = root.CreateSubKey(AppsKey))
+                foreach (var item in listing) key.SetValue(item.Key, item.Value);
+            foreach (string path in links) if (!Exists(path)) AddShortcut(path, id);
+            Register(id);
+            Watch(id).Run(null);
+            stage = failed;
+            throw;
+        }
+        stage = 54;
+        // Someone who removed the desktop icon does not want it back.
+        if (!links.Contains(Shortcuts[1])) DropShortcut(Shortcuts[1], ReadSmall(Receipt));
+        try { DeleteTree(aside); } catch (IOException) {} catch (UnauthorizedAccessException) {}
+    }
+
+    static void DeleteTree(string folder)
+    {
+        Local(folder);
+        foreach (string path in Directory.GetDirectories(folder)) DeleteTree(path);
+        foreach (string path in Directory.GetFiles(folder)) File.Delete(path);
+        Directory.Delete(folder);
     }
 
     static int Run(string path, string args, bool console)
@@ -602,16 +680,7 @@ internal static class Setup
                     "整机网络设置尚未撤销，已保留程序。请用当时配置它的管理员账户再试。");
         }
         stage = 42;
-        var timer = Stopwatch.StartNew();
-        for (;;)
-        {
-            var running = Processes();
-            bool open = (running & Running.Other) != 0;
-            if (!open && (running & Running.Guard) == 0) break;
-            if (timer.Elapsed.TotalSeconds < 15 && (!open || !quiet)) { Thread.Sleep(250); continue; }
-            throw new Failure(open ? "Claude Haven 窗口还开着。请关闭后再卸载。"
-                                   : "专用保护进程仍在运行，未删除程序文件。");
-        }
+        WaitForWindow();
         Require(Installed() == id, "安装记录发生变化。");
         stage = 43;
         Stop(id);
@@ -692,10 +761,14 @@ internal static class Setup
             Application.EnableVisualStyles();
             stage = 11;
 #if INSTALL
-            if (!quiet && !Confirm("要在这台电脑上安装 Claude Haven 吗？\n\n"
-                             + "会装好 Claude Haven，并在开机时检查网络状态。不改代理、路由、时区和防火墙。\n"
-                             + "中途失败会自动撤回。以后可在「设置 > 应用」里卸载。")) return 0;
-            Work("正在安装，请稍候…", InstallApp);
+            bool update = Updatable();
+            if (!quiet && !Confirm(update
+                    ? "这台电脑已经装过 Claude Haven。要更新到这一版吗？\n\n"
+                      + "你的选择和备份都会留着。中途失败会换回原来的版本。网络不会断。"
+                    : "要在这台电脑上安装 Claude Haven 吗？\n\n"
+                      + "会装好 Claude Haven，并在开机时检查网络状态。不改代理、路由、时区和防火墙，网络不会断。\n"
+                      + "中途失败会自动撤回。以后可在「设置 > 应用」里卸载。")) return 0;
+            Work(update ? "正在更新，请稍候…" : "正在安装，请稍候…", update ? (Action)UpdateApp : InstallApp);
             // Explorer can keep showing the icon of an earlier version at the same path.
             SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
             if (!quiet) OpenApp();
