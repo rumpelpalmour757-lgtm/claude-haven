@@ -47,9 +47,12 @@ def powershell(script):
                           stdout=subprocess.PIPE).stdout.decode('utf-8', 'replace').strip()
 
 
-def run(exe, expected):
+def run(exe, expected, says=''):
+    """A success says nothing, unless something was left behind."""
     result = subprocess.run([exe, '--non-interactive'], capture_output=True, timeout=200)
-    assert result.returncode == expected, (exe.name, result.returncode, expected, result.stderr.decode('utf-8', 'replace'))
+    text = result.stderr.decode('utf-8', 'replace')
+    assert result.returncode == expected, (exe.name, result.returncode, expected, text)
+    assert says in text if says or expected else not text, (exe.name, text)
 
 
 def listed():
@@ -145,13 +148,21 @@ def update():
     half_copied()
     assert json.loads(choices.read_text()) == {'ready': True, 'remind': False}
     LINKS[1].unlink()
-    run(SETUP, 0)
+    (FOLDER / 'kept.txt').write_text('x')
+    (FOLDER / 'kept.txt').chmod(0o444)  # Windows does not delete a read-only file.
+    run(SETUP, 0, '旧版的文件没有删干净')
     assert EXE.stat().st_ino != marker and listed() and LINKS[0].exists() and not LINKS[1].exists()
     assert json.loads(choices.read_text())['remind'] is False
-    assert not [p.name for p in PROGRAMS.iterdir() if p.name.startswith('Haven-')]
+    aside, = [p for p in PROGRAMS.iterdir() if p.name.startswith('Haven-')]
+    (aside / 'kept.txt').chmod(0o666)
+    shutil.rmtree(aside)
     print('PASS update in place keeps choices, and a failed update puts the old version back', flush=True)
-    run(FOLDER / '卸载.exe', 0)
+    choices.chmod(0o444)
+    run(FOLDER / '卸载.exe', 0, '选择记录没有删掉')
     absent()
+    choices.chmod(0o666)
+    shutil.rmtree(choices.parent)
+    print('PASS files that could not be deleted are named, by the update and by the uninstaller', flush=True)
     run(SETUP, 0)
 
 

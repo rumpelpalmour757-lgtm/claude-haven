@@ -45,7 +45,7 @@ internal static class Setup
     static dynamic engine, scheduler, shell;
     static int stage = 10;
     static bool quiet;
-    static string notice;
+    static string notice;  // What did not go as it should beside the main result. Always shown.
 
     // Only our own messages can reach the UI/log. Framework exceptions can contain personal paths.
     class Failure : Exception { public Failure(string message) : base(message) {} }
@@ -630,7 +630,16 @@ internal static class Setup
         stage = 54;
         // Someone who removed the desktop icon does not want it back.
         if (wasListed && !links.Contains(Shortcuts[1])) DropShortcut(Shortcuts[1], ReadSmall(Receipt));
-        try { DeleteTree(aside); } catch (IOException) {} catch (UnauthorizedAccessException) {}
+        try { DeleteTree(aside); }
+        catch (Exception e)
+        {
+            Left("旧版的文件没有删干净，还在 " + aside + "，可以自己删掉。新版不受影响。", e);
+        }
+    }
+
+    static void Left(string text, Exception error)
+    {
+        notice += text + "（0x" + error.HResult.ToString("X8") + "）";
     }
 
     static void DeleteTree(string folder)
@@ -712,15 +721,20 @@ internal static class Setup
                 if (value != null && value.StartsWith("\"" + Binary + "\"", StringComparison.OrdinalIgnoreCase))
                     run.DeleteValue("Claude Haven", false);
             }
+        }
+        catch (Exception e) { Left("开机自动检查的启动项没有删掉，请在任务管理器的「启动应用」里关掉 Claude Haven。", e); }
+        try
+        {
             string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Claude Haven");
             string file = Path.Combine(folder, "state.json");
             if (!Exists(file)) return;
             Local(folder); Regular(file);
             File.Delete(file);
-            Directory.Delete(folder);
+            if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder);
         }
-        catch (Exception) { }  // Nothing left here can run or change anything.
+        catch (Exception e) { Left("你在界面里的选择记录没有删掉，还在本机应用数据的 Claude Haven 文件夹里。", e); }
     }
+
     static void RemoveApp()
     {
         stage = 40;
@@ -808,6 +822,11 @@ internal static class Setup
         catch (Exception) { MessageBox.Show("已经装好。请双击桌面上的 Claude Haven 打开。", App); }
     }
 
+    static void Say(string line)
+    {
+        using (var log = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false))) log.WriteLine(line);
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -852,6 +871,11 @@ internal static class Setup
 #else
 #error A fixed action is required.
 #endif
+            if (notice != null)
+            {
+                if (quiet) Say("Claude Haven " + stage + " " + notice);
+                else MessageBox.Show(notice, App, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
             return 0;
         }
         catch (Exception error)
@@ -860,9 +884,8 @@ internal static class Setup
             string detail = (error is Failure ? error.Message : "请核对原安装包、文件权限和系统策略。") + notice;
             if (quiet)
             {
-                using (var log = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)))
-                    log.WriteLine("Claude Haven " + code + " " + error.GetType().Name + " "
-                                  + (error is ManagementException ? ((ManagementException)error).ErrorCode + " " : "") + detail);
+                Say("Claude Haven " + code + " " + error.GetType().Name + " "
+                    + (error is ManagementException ? ((ManagementException)error).ErrorCode + " " : "") + detail);
             }
             else MessageBox.Show("操作未完成（" + code + "）。" + detail, App, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return stage;
