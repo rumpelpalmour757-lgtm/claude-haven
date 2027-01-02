@@ -4,6 +4,8 @@
 
 <h1 align="center">Claude Haven</h1>
 
+**试用当前分支**　从页面上方的 Code → Download ZIP 下载并解压。在 Windows 双击 [Start-Check.cmd](Start-Check.cmd)，在 macOS 运行 `python3 -B desktop_check.py`，打开「恢复与验收」。下方主线和正式版下载对应各自的版本。
+
 ## Windows 本地工作台 · 仓库源码版
 
 **[下载仓库源码](https://github.com/rumpelpalmour757-lgtm/claude-haven/archive/refs/heads/main.zip)**，完整解压，把下面这句话发给可以操作本机的 AI。部署后从桌面打开 **Claude Haven**。需要全机版 64 位 Python 和 Tk。[首次部署、功能与还原说明](AI-SETUP.md)
@@ -32,7 +34,7 @@
 
 **Windows 偶发断流**　[下载主线工具包](https://github.com/rumpelpalmour757-lgtm/claude-haven/archive/refs/heads/main.zip)，解压后双击 [Start-TUN-72h.cmd](Start-TUN-72h.cmd)。需要 Python 3.10 或更新版本。被动观察三天，结束时只保存一份本地摘要。它能区分单向流量、连接积压和采样缺口，不会自动恢复。此入口随主线提供，已发布的 v0.9.0 安装包不含这项更新。[如何判断是否有用](docs/PHASE2-BASELINE.md#三天被动观察)
 
-「恢复与验收」提供[台北时区与断线保护、统一出口核对和账号风险评估](docs/PROTECTION.md)。时区始终以 `Asia/Taipei` 为准，出口变化不会改变时区。日常账户中的手动保护入口只覆盖明确接入的客户端，默认不开启。
+**本分支新增**　在「恢复与验收」按出口地区[核对时区和语言、限制单一出口、逐包审计与评分](docs/PROTECTION.md)，也能打开[浏览器隐私检查](docs/browser_privacy.html)和[手机专用分流](mobile/README.md#claude-专用分流)。开机守护仍要求台北。地区由你选择，手动保护只覆盖明确接入的客户端。手机专用规则让清单外目标直连。
 <hr>
 
 <p align="center">看清电脑的网络状态，断网时能自救，配置有备份。</p>

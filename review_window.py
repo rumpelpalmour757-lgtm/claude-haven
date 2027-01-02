@@ -6,12 +6,13 @@ from queue import Empty, SimpleQueue
 import sys
 from threading import Thread
 
+import account_batch
 import audit_account_export
 import client_review
 import config_snapshot
+import exit_policy
 import risk_model
 import routing_review
-import taipei_time
 
 
 def account_steps(windows):
@@ -39,18 +40,19 @@ def _audit_export_text(paths):
     return audit_account_export.format_text_report(audit_account_export.audit_export_paths(paths))
 
 
-def _assessment(paths, country, rules, logs):
+def _assessment(paths, country, rules, logs, rule=None):
+    summary, hits = risk_model.inspect_routes(rules, logs)
     report = risk_model.evaluate_risk(
         env_report=risk_model.environment_report.build_report(platform.system()),
         export_report=audit_account_export.audit_export_paths(paths) if paths else None,
         expected_country=country,
-        routing_summary=risk_model.inspect_routing_file(Path(rules)) if rules else None,
-        vaccess_summary=risk_model.inspect_vaccess_logs(logs) if logs else None,
+        routing_summary=summary, vaccess_summary=hits,
     )
     mismatch = report["featureRow"]["hostTimezoneMismatch"]
     comparison = {True: "超出该地区的常见范围", False: "在该地区的常见范围内", None: "证据不足，待核实"}
+    rule = rule or exit_policy.RULES[0]
     return "\n".join((
-        "固定目标  ·  Asia/Taipei（UTC+8）", taipei_time.check()["message"],
+        f"手动保护目标  ·  {rule.zone}    开机服务固定台北", exit_policy.check_zone(rule)["message"],
         "时差与参考地区对照  ·  " + comparison[mismatch],
         "参考地区只用于离线对照，不改变系统时区，也不能确认当前 IP 的所在地。", "",
         risk_model.format_text_report(report),
@@ -58,14 +60,17 @@ def _assessment(paths, country, rules, logs):
 
 
 def _routing_text(rules, logs):
-    summary = risk_model.inspect_routing_file(Path(rules))
-    lines = [
-        "统一出口核对  ·  离线查看规则和历史命中", "",
-        "生态规则置顶及阻断顺序  ·  " + ("通过" if summary["valid"] else "存在缺口"),
-        "末条全端口代理兜底  ·  " + ("有" if summary["hasExplicitProxyFallback"] else "未确认"),
-    ]
-    if logs:
-        hits = risk_model.inspect_vaccess_logs(logs)
+    summary, hits = risk_model.inspect_routes(rules, logs)
+    if summary.get("profile") == "claude-only":
+        lines = ["Claude 手机专用规则  ·  与随包 Android 清单相同",
+                 "其他目标直连。日志只核对清单内的域名和网段，不能据此判断其他流量。"]
+    else:
+        lines = [
+            "统一出口核对  ·  离线查看规则和历史命中", "",
+            "生态规则置顶及阻断顺序  ·  " + ("通过" if summary["valid"] else "存在缺口"),
+            "末条全端口代理兜底  ·  " + ("有" if summary["hasExplicitProxyFallback"] else "未确认"),
+        ]
+    if hits:
         lines.append(f"相关记录 {hits['claudeMatchedConnections']} 条，代理 {hits['proxyHits']}，"
                      f"直连 {hits['directHits']}，阻断 {hits['blockHits']}，其他 {hits['otherHits']}。")
         if hits["directHits"]:
@@ -74,7 +79,7 @@ def _routing_text(rules, logs):
             lines.append("记录不足或存在未知出口，无法确认所有相关连接都走代理。")
     else:
         lines.append("未选择日志，实际流量待核实。")
-    lines.extend(("", "配置和日志无法证明公网 IP 一致。可在「台北时区与断线保护」中单独核对代理出口。"))
+    lines.extend(("", "配置和日志无法证明公网 IP 一致。「单出口保护」只能核对本机代理的测试出口。"))
     return "\n".join(lines)
 
 
@@ -101,47 +106,83 @@ class ReviewWindow:
         from tkinter.scrolledtext import ScrolledText
 
         self.window = w = tk.Toplevel(parent)
-        w.title("网络恢复与验收")
+        w.title("Claude 账号、分流与恢复验收")
         w.transient(parent)
-        w.minsize(540, 350)
-        w.geometry(f"{min(780, w.winfo_screenwidth()-44)}x{min(555, w.winfo_screenheight()-85)}")
-        area = ttk.Frame(w, padding=14)
+        paper, ink, teal = "#f2f5f7", "#172f3c", "#086457"
+        area = tk.Frame(w, padx=15, pady=14, bg=paper)
         area.pack(fill="both", expand=True)
-        bar = ttk.Frame(area)
-        bar.pack(fill="x")
+        region = tk.Frame(area, bg="#dff1eb", padx=10, pady=9)
+        region.pack(fill="x", pady=(0, 8))
+        tk.Label(region, text="出口地区", fg=teal, bg=region["bg"], font="TkHeadingFont").pack(side="left")
+        self.region = ttk.Combobox(region, state="readonly", width=14,
+                                   values=[r.label for r in exit_policy.RULES])
+        self.region.current(0)
+        self.region.pack(side="left", padx=8, fill="x", expand=True)
+        self.region.bind("<<ComboboxSelected>>", lambda _event: self.check_region())
         self.actions = []
-        for label, command in (
-            ("客户端检查", lambda: self.start(client_review.review)),
-            ("规则对比", self.compare),
-            ("双账户验收", lambda: self.set_text(account_steps(sys.platform == "win32"))),
-            ("断网急救", lambda: self.set_text(config_snapshot.first_aid_text())),
-            ("账号导出复盘", self.audit_export),
+
+        def action(row, label, command, primary=False):
+            btn = tk.Button(row, text=label, command=command, takefocus=True, cursor="hand2",
+                            bg=teal if primary else "#e1ebf0", fg="white" if primary else ink,
+                            activebackground="#084e46" if primary else "#d2e3ea",
+                            activeforeground="white" if primary else ink,
+                            font="TkDefaultFont", relief="flat", borderwidth=0, padx=8, pady=5)
+            self.actions.append(btn)
+            return btn
+
+        def row():
+            frame = tk.Frame(area, bg=paper)
+            frame.pack(fill="x", pady=(0, 5))
+            return frame
+
+        account, tools = row(), row()
+        for group, label, command in (
+            (tools, "客户端检查", lambda: self.start(client_review.review)),
+            (tools, "规则对比", self.compare),
+            (tools, "双账户验收", lambda: self.set_text(account_steps(sys.platform == "win32"))),
+            (tools, "断网急救", lambda: self.set_text(config_snapshot.first_aid_text())),
+            (account, "账号导出复盘", self.audit_export),
+            (account, "逐包审计与评分", self.batch),
+            (account, "账号风险评估", self.assess),
+            (tools, "统一出口核对", self.inspect_routes),
+            (account, "浏览器隐私…", self.privacy),
+            (account, "手机分流…", self.mobile),
         ):
-            btn = ttk.Button(bar, text=label, command=command)
-            btn.pack(side="left", expand=True, fill="x", padx=2)
-            self.actions.append(btn)
-        extra = ttk.Frame(area)
-        extra.pack(fill="x", pady=(7, 0))
-        for label, command in (("账号风险评估", self.assess), ("统一出口核对", self.inspect_routes),
-                               ("台北时区与断线保护…", self.guard)):
-            btn = ttk.Button(extra, text=label, command=command)
-            btn.pack(side="left", expand=True, fill="x", padx=2)
-            self.actions.append(btn)
-        self.body = ScrolledText(area, wrap="char", padx=14, pady=14, width=50, height=10,
-                                 relief="flat", bg="#fffefb", fg="#1b2b3d", font="TkDefaultFont",
-                                 spacing3=5)
-        self.body.pack(fill="both", expand=True, pady=12)
-        ttk.Label(area, text="评估仅在本机显示。联网核对和设置时区都需另行确认。").pack(side="left")
-        ttk.Button(area, text="关闭", command=self.close).pack(side="right")
-        self.set_text("先检查，再变更\n\n客户端检查  ·  查看运行中的程序和 DNS 冲突线索。\n"
-                      "规则对比  ·  先选旧规则，再选新规则。只比较本地 JSON，不会导入。\n"
-                      "双账户验收  ·  查看两个账户的终端命令。\n"
-                      "断网急救  ·  查看 v2rayN 快照的离线恢复步骤。\n"
-                      "账号导出复盘  ·  离线核查跨日记录与短时多端切换。\n"
-                      "账号风险评估  ·  对照本机环境、导出包、规则和日志，列出缺失证据。\n"
-                      "统一出口核对  ·  查看规则优先级和历史直连记录。\n"
-                      "台北时区与断线保护  ·  检查系统时区，按需启动本机保护入口。\n\n"
-                      "Windows 网页卡住时，在解压目录双击 Start-Recovery.cmd。只记录掉线请用 Start-Record.cmd。\n\n"
+            action(group, label, command)
+        # Size both rows from the widest label. Wrap at high scaling so
+        # the rightmost control is never pushed off a small display.
+        room = w.winfo_screenwidth() - 44
+        cell = max(button.winfo_reqwidth() for button in self.actions) + 6
+        columns = 5 if cell * 5 + 30 <= room else 3
+        for group in (account, tools):
+            for index, button in enumerate(group.winfo_children()):
+                group.columnconfigure(index % columns, weight=1, uniform="command")
+                button.grid(row=index // columns, column=index % columns, sticky="ew", padx=2, pady=1)
+        action(region, "核对时区与语言", self.check_region).pack(side="left", padx=3)
+        action(region, "单出口保护…", self.guard, True).pack(side="left", padx=3)
+        available = w.winfo_screenheight() - 80
+        w.minsize(min(room, max(570, columns * cell + 30)), min(available, 415))
+        w.geometry(f"{min(room, max(790, columns * cell + 30))}x{min(available, 584 + (5-columns)*45)}")
+
+        footer = tk.Frame(area, bg=paper)
+        footer.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Button(footer, text="关闭", command=self.close).pack(side="right")
+        tk.Label(footer, text="仅在本机显示结果。联网与更改时区需另行确认。", bg=paper,
+                 fg="#486274").pack(side="left")
+        self.body = ScrolledText(area, wrap="char", padx=16, pady=15, width=48, height=7,
+                                 relief="flat", bg="white", fg=ink, font="TkDefaultFont", spacing3=6)
+        self.body.pack(fill="both", expand=True, pady=(6, 0))
+        self.body.tag_configure("title", foreground=teal, font="TkHeadingFont", spacing3=9)
+        self.set_text("先选出口地区，再核对时区和语言\n"
+                      "地区由你指定，不查询 IP 属地。单出口保护只覆盖明确接入的客户端。\n"
+                      "手机分流只代理清单内的 Claude 目标，其他目标直连。安卓可扫码，iPhone 可另存配置。\n"
+                      "浏览器隐私页会在你点「开始检查」后显示该浏览器的时区、语言和指纹接口。\n\n"
+                      "选哪种账号检查\n"
+                      "逐包审计与评分  ·  多份独立导出，每个文件单独算。\n"
+                      "账号导出复盘  ·  合看一个账号同一次导出的分卷。\n"
+                      "账号风险评估  ·  对照一个账号的导出、本机设置、规则与访问日志。\n\n"
+                      "遇到断流\n"
+                      "先用统一出口核对查看历史直连记录。Windows 上可用 Start-Record.cmd 只记录掉线。\n"
                       "按网卡阻断可能让主账户一起离线。需要保留主账户网络时，请勿叠加网卡断网规则。")
         self.out = SimpleQueue()
         self.pending = None
@@ -153,6 +194,9 @@ class ReviewWindow:
         self.body.configure(state="normal")
         self.body.delete("1.0", "end")
         self.body.insert("1.0", text)
+        for i, line in enumerate(text.splitlines(), 1):
+            if i == 1 or line in ("选哪种账号检查", "遇到断流"):
+                self.body.tag_add("title", f"{i}.0", f"{i}.end")
         self.body.configure(state="disabled")
         self.body.yview_moveto(0)
 
@@ -167,14 +211,27 @@ class ReviewWindow:
             files.append(path)
         self.start(routing_review.review_files, *files)
 
-    def audit_export(self):
+    def _exports(self, title):
         from tkinter import filedialog
-        paths = filedialog.askopenfilenames(
-            parent=self.window,
-            title="选择 Claude 账号导出的 .zip 或 .json 文件（可多选，仅本地离线只读）",
+        return filedialog.askopenfilenames(
+            parent=self.window, title=title,
             filetypes=[("Export ZIP/JSON", "*.zip *.json"), ("ZIP", "*.zip"), ("JSON", "*.json")],
         )
-        if not paths:
+
+    def batch(self):
+        paths = self._exports("逐包审计与评分 · 每个 ZIP 或 JSON 单独计算")
+        if paths:
+            self.start(account_batch.review_exports, [Path(p) for p in paths])
+
+    def _confirm_merge(self, paths):
+        from tkinter import messagebox
+        return len(paths) < 2 or messagebox.askyesno(
+            "合并这些记录？", "只有同一账号同一次导出的分卷才适合合看。不同账号会互相影响，"
+            "请改用「逐包审计与评分」。确认是同一份导出的分卷吗？", parent=self.window, default="no")
+
+    def audit_export(self):
+        paths = self._exports("只选同一账号同一次导出的文件 · 多选将合并记录")
+        if not paths or not self._confirm_merge(paths):
             self.set_text("已取消，未读取任何导出包文件。")
             return
         self.start(_audit_export_text, list(paths))
@@ -199,24 +256,54 @@ class ReviewWindow:
                 "文件选择框点取消可跳过该项。不会联网或保存结果。继续？", parent=self.window, default="no"):
             return
         country = simpledialog.askstring(
-            "参考地区", "填两位地区代码，或留空参考导出记录。只用于对照，不影响台北时区。",
-            parent=self.window)
+            "参考地区", "填两位地区代码，或留空参考导出记录。只用于对照，不改变系统时区。",
+            initialvalue=self.selected_rule().country if self.region.current() else "", parent=self.window)
         if country is None:
             return
         if country.strip() and not audit_account_export.country_code(country):
             self.set_text("请填写两位英文字母的地区代码，或留空。")
             return
-        paths = filedialog.askopenfilenames(parent=self.window, title="可选账号导出，取消跳过",
-                                            filetypes=[("Export ZIP/JSON", "*.zip *.json")])
+        paths = self._exports("可选同一账号的导出分卷 · 多选将合并，取消跳过")
+        if not self._confirm_merge(paths):
+            self.set_text("已取消合并，未读取导出包。")
+            return
         rules = filedialog.askopenfilename(parent=self.window, title="可选规则数组，取消跳过",
                                            filetypes=[("JSON", "*.json")])
-        self.start(_assessment, paths, country.strip() or None, rules, self._select_logs())
+        self.start(_assessment, paths, country.strip() or None, rules, self._select_logs(), self.selected_rule())
+
+    def privacy(self):
+        import webbrowser
+        page = Path(__file__).resolve().parent / "docs" / "browser_privacy.html"
+        try:
+            if page.is_file() and not page.is_symlink() and webbrowser.open(page.as_uri()):
+                return
+        except (OSError, webbrowser.Error):
+            pass
+        self.set_text("未能打开随包页面。请在浏览器里打开 docs/browser_privacy.html。")
+
+    def mobile(self):
+        import mobile_window
+        mobile_window.show(self.window)
+
+    def selected_rule(self):
+        index = self.region.current()
+        if index < 0:
+            raise ValueError("未选出口地区。")
+        return exit_policy.RULES[index]
+
+    def check_region(self):
+        self.start(exit_policy.review, self.selected_rule())
 
     def guard(self):
         from guard_window import GuardWindow
-        GuardWindow(self.window)
+        rule = self.selected_rule()
+        if rule == exit_policy.RULES[0]:
+            GuardWindow(self.window)
+        else:
+            GuardWindow(self.window, rule)
 
     def start(self, task, *args):
+        self.region.configure(state="disabled")
         for button in self.actions:
             button.configure(state="disabled")
         self.set_text("正在本机检查…")
@@ -235,6 +322,7 @@ class ReviewWindow:
             return
         for button in self.actions:
             button.configure(state="normal")
+        self.region.configure(state="readonly")
 
     def close(self):
         if self.pending is not None:

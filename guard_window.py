@@ -5,6 +5,7 @@ import json
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
 
+import exit_policy
 import haven_guard
 import taipei_time
 from config_snapshot import SnapshotError
@@ -16,7 +17,9 @@ def _worker(out, action, guard, stop):
             asyncio.run(haven_guard.run(guard, stop))
         elif action == "probe":
             ok = asyncio.run(guard.refresh())
-            out.put(("台北时区和本次测试出口符合预期。" if ok else guard.status) + "单次核对结束，保护入口未启动。")
+            out.put((f"{guard.zone_label}时区和本次测试出口符合预期。" if ok else guard.status) + "单次核对结束，保护入口未启动。")
+        elif action == "region":
+            out.put(exit_policy.check_zone(guard)["message"])
         elif action in ("check", "apply"):
             result = taipei_time.apply() if action == "apply" else taipei_time.check()
             out.put(result["message"])
@@ -29,13 +32,16 @@ def _worker(out, action, guard, stop):
 
 
 class GuardWindow:
-    def __init__(self, parent):
+    def __init__(self, parent, rule=None):
         import tkinter as tk
         from tkinter import ttk
 
         self.parent = parent
+        self.rule = exit_policy.RULES[0] if rule is None else rule
+        if not isinstance(self.rule, exit_policy.Rule) or self.rule not in exit_policy.RULES:
+            raise ValueError("未知地区。")
         self.window = w = tk.Toplevel(parent)
-        w.title("台北时区与断线保护")
+        w.title(self.rule.city + "时区与断线保护")
         w.transient(parent)
         w.resizable(True, False)
         box = ttk.Frame(w, padding=18)
@@ -57,9 +63,12 @@ class GuardWindow:
                 self.controls.append(button)
             return bar
 
-        note(0, "固定台北  ·  Asia/Taipei（UTC+8）", font="TkHeadingFont")
-        note(1, "地区只用来核对记录，切换线路不会改变时区。应用时区会影响整台电脑。")
-        buttons(2, [("检查时区", lambda: self.start("check")), ("对齐台北时区…", self.apply)])
+        note(0, f"Claude 单出口  ·  {self.rule.label}    {self.rule.zone}", font="TkHeadingFont")
+        note(1, "地区由你指定，不联网定位。开机服务仍固定台北。请使用单一固定线路，关闭自动切换和负载均衡。")
+        checks = [("检查时区", self.check)]
+        if self.rule == exit_policy.RULES[0]:
+            checks.append(("对齐台北时区…", self.apply))
+        buttons(2, checks)
         ttk.Separator(box).grid(row=3, column=0, columnspan=2, sticky="ew", pady=8)
         note(4, "本机保护入口  ·  http://127.0.0.1:" + str(haven_guard.DEFAULT_PORT), font="TkHeadingFont")
         note(5, "只保护明确使用此端口的应用。请先设置可信的本机 HTTP 上游，关闭应用自身的直连回退。"
@@ -72,8 +81,8 @@ class GuardWindow:
             entry = ttk.Entry(box, textvariable=field, show=mask)
             entry.grid(row=row, column=1, sticky="ew")
             self.controls.append(entry)
-        bar = buttons(8, [("核对一次…", lambda: self.network("probe")),
-                          ("启动保护…", lambda: self.network("serve"))])
+        bar = buttons(8, [("核对一次…", lambda: self.network("probe", self.rule)),
+                          ("启动保护…", lambda: self.network("serve", self.rule))])
         self.stop_button = ttk.Button(bar, text="停止保护", state="disabled", command=self.stop)
         self.stop_button.pack(side="left", padx=2, fill="x", expand=True)
         self.status = tk.StringVar(w)
@@ -89,7 +98,10 @@ class GuardWindow:
         w.bind("<Escape>", lambda _event: self.close())
         w.bind("<Destroy>", lambda event: self.shutdown.set() if event.widget == w else None)
         w.grab_set()
-        self.start("check")
+        self.check()
+
+    def check(self):
+        self.start("region", self.rule)
 
     def apply(self):
         from tkinter import messagebox
@@ -99,12 +111,12 @@ class GuardWindow:
                 parent=self.window, default="no"):
             self.start("apply")
 
-    def network(self, action):
+    def network(self, action, rule=None):
         from tkinter import messagebox
         try:
-            guard = haven_guard.Guard(proxy_port=int(self.port.get().strip()),
-                                      expected_ip=self.address.get().strip(),
-                                      notify=self.out.put if action == "serve" else None)
+            options = dict(proxy_port=int(self.port.get().strip()), expected_ip=self.address.get().strip(),
+                           notify=self.out.put if action == "serve" else None)
+            guard = haven_guard.Guard(**options) if rule is None else exit_policy.RegionalGuard(rule, **options)
         except ValueError:
             self.status.set("请填有效的上游端口和公网 IPv4，两个端口不能相同。")
             return

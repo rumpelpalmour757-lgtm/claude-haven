@@ -125,6 +125,11 @@ async def _reply(writer, status):
 
 class Guard:
     control_slots = 0
+    zone_label = "台北"
+
+    def _check_zone(self):
+        # Dedicated account services always use the original fixed target.
+        return taipei_time.check()
 
     def __init__(self, *, proxy_port, expected_ip, listen_port=DEFAULT_PORT, notify=None):
         self.proxy_port = _port(proxy_port)
@@ -176,9 +181,9 @@ class Guard:
             start = time.monotonic(), time.time()
             failure = "已阻断，系统时区检查未完成。"
             try:
-                zone = await asyncio.wait_for(asyncio.to_thread(taipei_time.check), TIMEOUT + 2)
+                zone = await asyncio.wait_for(asyncio.to_thread(self._check_zone), TIMEOUT + 2)
                 if not isinstance(zone, dict) or zone.get("matched") is not True:
-                    self._block("已阻断，系统未确认固定为台北时区。")
+                    self._block(f"已阻断，未通过{self.zone_label}时区核对。")
                     return False
                 failure = "已阻断，无法通过指定代理核验出口。"
                 actual = await probe_exit(self.proxy_port)
@@ -199,7 +204,7 @@ class Guard:
             self._checked = start
             if not self._validated():
                 return False
-            self._change("台北时区和代理测试出口已核对，允许指定域名的 HTTPS 连接。"
+            self._change(f"{self.zone_label}时区和代理测试出口已核对，允许指定域名的 HTTPS 连接。"
                          if self._allowed() else "后台核对通过，等待专用客户端。")
             return True
 

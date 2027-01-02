@@ -161,11 +161,15 @@ def _is_claude_target(host: str) -> bool:
     return any(key in low for key in CLAUDE_KEYWORDS)
 
 
-def inspect_vaccess_logs(paths) -> dict:
+def inspect_vaccess_logs(paths, *, claude_only=False) -> dict:
     """Scan local Xray Vaccess logs offline for Claude ecosystem outbound tags only."""
     paths = list(paths)
     lines_scanned = 0
     hits = {"proxyHits": 0, "directHits": 0, "blockHits": 0, "otherHits": 0}
+    matches = _is_claude_target
+    if claude_only:
+        from mobile.validate_claude_only import matches_target
+        matches = matches_target
 
     for raw_path in paths:
         data = _read_safe_bytes(Path(raw_path), MAX_LOG_BYTES)
@@ -175,7 +179,7 @@ def inspect_vaccess_logs(paths) -> dict:
             if not match:
                 continue
             host = _extract_host(match.group("target"))
-            if not _is_claude_target(host):
+            if not matches(host):
                 continue
             route = match.group("route")
             out_tag = route.split("->")[-1].split(">>")[-1].strip().lower()
@@ -202,6 +206,14 @@ def inspect_routing_file(path: Path) -> dict:
     if not isinstance(rules, list) or not rules:
         return {"valid": False, "ruleCount": 0, "hasExplicitProxyFallback": False, "error": "Not a non-empty rule array."}
 
+    if len(rules) == 3:
+        from mobile.validate_claude_only import android_rules
+        # Only the exact destination-only preset is outside the general test.
+        # Python's equality otherwise accepts 1 in place of JSON true.
+        if rules == json.loads(android_rules()) and all(r["enabled"] is True for r in rules):
+            return {"profile": "claude-only", "valid": False, "ruleCount": 3,
+                    "hasExplicitProxyFallback": False, "error": "Not a full-coverage profile."}
+
     try:
         validate_audit_rules(rules)
     except ValueError as exc:
@@ -214,6 +226,12 @@ def inspect_routing_file(path: Path) -> dict:
         "hasExplicitProxyFallback": has_explicit_proxy_fallback(rules),
         "error": error,
     }
+
+
+def inspect_routes(path, logs):
+    summary = inspect_routing_file(Path(path)) if path else None
+    narrow = (summary or {}).get("profile") == "claude-only"
+    return summary, inspect_vaccess_logs(logs, claude_only=narrow) if logs else None
 
 
 def _add_signal(signals, rule_id, layer, severity, points, title, detail):
@@ -494,9 +512,11 @@ def evaluate_risk(
     if isinstance(routing_summary, dict):
         if not all(type(routing_summary.get(key)) is bool for key in ("valid", "hasExplicitProxyFallback")):
             raise RiskModelError("Invalid routing validation summary.")
-        features["routingValid"] = routing_summary["valid"]
         features["routingExplicitProxyFallback"] = routing_summary["hasExplicitProxyFallback"]
-        if not routing_summary["valid"]:
+        narrow = routing_summary.get("profile") == "claude-only"
+        if not narrow:
+            features["routingValid"] = routing_summary["valid"]
+        if not narrow and not routing_summary["valid"]:
             _add_signal(
                 signals,
                 "routing_validation_failed",
@@ -506,7 +526,7 @@ def evaluate_risk(
                 "路由规则文件未通过安全结构校验",
                 "所检路由规则缺少关键生态置顶、IPv6/QUIC 防护或存在不安全直连兜底。",
             )
-        elif not routing_summary["hasExplicitProxyFallback"]:
+        elif not narrow and not routing_summary["hasExplicitProxyFallback"]:
             _add_signal(
                 signals,
                 "routing_missing_proxy_fallback",
@@ -788,6 +808,8 @@ def format_text_report(report: dict) -> str:
         "",
     ]
     features = report["featureRow"]
+    if (report["layerSummaries"]["routing"] or {}).get("profile") == "claude-only":
+        lines.append("识别到 Claude 手机专用规则。清单外直连，不参与全局路由评分。日志只核对清单内目标。")
     pending = [label for field, label in (
         ("hostTimezoneMismatch", "时差与地区"), ("failClosedVerified", "断线保护"),
         ("routingValid", "路由结构"), ("exportTimezoneConflict", "导出日期与地区"),
@@ -843,8 +865,7 @@ def main(argv=None) -> int:
         elif args.run_env_audit:
             env_report = environment_report.build_report(platform.system())
 
-        vaccess_summary = inspect_vaccess_logs(args.vaccess_log) if args.vaccess_log else None
-        routing_summary = inspect_routing_file(args.routing_file) if args.routing_file else None
+        routing_summary, vaccess_summary = inspect_routes(args.routing_file, args.vaccess_log)
         export_report = export_audit.audit_export_paths(args.export) if args.export else None
 
         report = evaluate_risk(

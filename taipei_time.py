@@ -4,6 +4,7 @@
 import argparse
 from pathlib import Path
 import platform
+import re
 import subprocess
 from typing import NamedTuple
 
@@ -38,7 +39,7 @@ def _run(program, *args):
     return result.stdout.decode("utf-8", errors="replace").strip()
 
 
-def _windows_zone():
+def _windows_zone(*, seasonal=False):
     # Read the current key and effective offset together from Windows, independent
     # of Python's cached local time or the localized display name.
     import ctypes
@@ -54,7 +55,7 @@ def _windows_zone():
 
     info = ZoneInfo()
     mode = ctypes.WinDLL("kernel32").GetDynamicTimeZoneInformation(ctypes.byref(info))
-    if mode not in (0, 1, 2):
+    if mode not in (0, 1, 2) or (seasonal and (mode == 0 or info.dynamic_disabled)):
         raise OSError
     correction = (0, info.standard_bias, info.daylight_bias)[mode]
     return info.key, -(info.bias + correction)
@@ -99,8 +100,12 @@ def _timedatectl():
 
 def _macos_link_zone():
     """Read only an explicit zoneinfo symlink when systemsetup needs admin rights."""
+    return _linked_zone(("/var/db/timezone/zoneinfo", "/private/var/db/timezone/zoneinfo", "/usr/share/zoneinfo"))
+
+
+def _linked_zone(directories):
     target = Path("/etc/localtime").readlink()
-    for directory in ("/var/db/timezone/zoneinfo", "/private/var/db/timezone/zoneinfo", "/usr/share/zoneinfo"):
+    for directory in directories:
         root = Path(directory)
         if not target.is_relative_to(root):
             continue
@@ -126,10 +131,11 @@ def _macos_zone():
     return _macos_link_zone()
 
 
-def _observe(system):
+def system_zone(system, *, seasonal=False):
+    """Read the system key, effective offset in minutes and automatic setting."""
     if system == "Windows":
-        name, minutes = _windows_zone()
-        return _State(name == WINDOWS_ZONE, minutes == 480, _windows_automatic())
+        name, minutes = _windows_zone(seasonal=True) if seasonal else _windows_zone()
+        return name, minutes, _windows_automatic()
     if system == "Darwin":
         name = _macos_zone()
         try:
@@ -137,11 +143,26 @@ def _observe(system):
         except (OSError, subprocess.SubprocessError):
             value = ""
         automatic = {"0": False, "1": True}.get(value)
-        return _State(name == ZONE, _run("/bin/date", "+%z") == "+0800", automatic)
-    if system == "Linux":
-        name = _run(_timedatectl(), "--no-ask-password", "show", "--property=Timezone", "--value")
-        return _State(name == ZONE, _run("/bin/date", "+%z") == "+0800", None)
-    raise OSError
+    elif system == "Linux":
+        try:
+            name = _run(_timedatectl(), "--no-ask-password", "show", "--property=Timezone", "--value")
+        except (OSError, subprocess.CalledProcessError):
+            # Containers and non-systemd hosts can still have a verified
+            # /etc/localtime -> /usr/share/zoneinfo/<name> symlink.
+            name = _linked_zone(("/usr/share/zoneinfo",))
+        automatic = None
+    else:
+        raise OSError
+    raw = _run("/bin/date", "+%z")
+    if not re.fullmatch(r"[+-][0-9]{2}[0-5][0-9]", raw):
+        raise OSError
+    minutes = 60 * int(raw[1:3]) + int(raw[3:])
+    return name, -minutes if raw[0] == "-" else minutes, automatic
+
+
+def _observe(system):
+    name, minutes, automatic = system_zone(system)
+    return _State(name == (WINDOWS_ZONE if system == "Windows" else ZONE), minutes == 480, automatic)
 
 
 def _result(system, state):

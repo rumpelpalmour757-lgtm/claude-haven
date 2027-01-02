@@ -162,6 +162,26 @@ class GuardTransportTests(unittest.IsolatedAsyncioTestCase):
             await bounded(guard.refresh())
             await self.tunnel(guard)
 
+    async def test_regional_listener_drops_both_clients_on_ip_or_zone_change(self):
+        import exit_policy
+        rule = exit_policy.select("SG")
+        guard = exit_policy.RegionalGuard(rule, proxy_port=self.proxy_port, expected_ip=EXPECTED, listen_port=0)
+        with patch.object(exit_policy, "check_zone", return_value={"matched": True}) as zone:
+            async with guard:
+                for change in ("address", "zone"):
+                    first = await self.tunnel(guard)
+                    second = await self.tunnel(guard, CONNECT.replace(b"claude.ai", b"api.anthropic.com"))
+                    self.probe.return_value = "1.1.1.1" if change == "address" else EXPECTED
+                    zone.return_value = {"matched": change != "zone"}
+                    self.assertFalse(await bounded(guard.refresh()))
+                    await self.assert_disconnected(first + second)
+                    await self.assert_local_refusal(guard)
+                    self.probe.return_value = EXPECTED
+                    zone.return_value = {"matched": True}
+                    self.assertTrue(await bounded(guard.refresh()))
+                self.assertTrue(all(c.args == (self.proxy_port,) for c in self.probe.await_args_list))
+                self.clock.assert_not_called()
+
     async def test_refresh_failure_closes_every_tunnel_and_recovery_allows_a_new_one(self):
         async with self.guard() as guard:
             for issue in ("changed address", "unavailable"):

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>浏览器隐私检查 · Claude Haven</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg:#f6f4ee; --panel:#fffefb; --ink:#1b2b3d; --muted:#556474;
+  --line:#dad5c8; --accent:#1d5f8a; --soft:#e7f2f9; --warm:#e0703a;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#101726; --panel:#172136; --ink:#e6edf5; --muted:#b0c1d5;
+          --line:#34445e; --accent:#7cc4ed; --soft:#1b344d; --warm:#f08a56; }
+}
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); background:var(--bg);
+       font:16px/1.7 system-ui,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif; }
+main { max-width:780px; margin:auto; padding:clamp(20px,5vw,44px) 18px 56px; }
+header,.actions,dt { display:flex; align-items:center; gap:12px; }
+header { font-size:15px; font-weight:700; letter-spacing:.02em; }
+header span { color:var(--muted); font-weight:500; margin-left:auto; font-size:14px; }
+h1,h2 { line-height:1.4; }
+h1 { font-size:clamp(26px,4vw,34px); margin:26px 0 8px; }
+h2 { font-size:20px; margin:30px 0 8px; }
+p { margin:8px 0; }
+.panel { padding:clamp(16px,3vw,24px); background:var(--panel); border:1px solid var(--line);
+         border-radius:14px; margin-top:20px; }
+.actions { flex-wrap:wrap; margin-top:14px; }
+button { cursor:pointer; color:var(--accent); background:transparent; font:inherit; font-weight:600;
+         border-radius:8px; padding:8px 16px; border:1px solid var(--accent); }
+button:hover { background:var(--soft); }
+#run { background:var(--accent); color:var(--panel); }
+#run:hover { filter:brightness(1.1); }
+:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+.note,#status { font-size:15px; color:var(--muted); }
+#status { margin:12px 0 0; }
+dl { display:grid; grid-template-columns:auto minmax(0,1fr); margin:16px 0 12px; }
+dt,dd { padding:9px 0; border-top:1px solid var(--line); }
+dd { text-align:right; margin:0; padding-left:10px; overflow-wrap:anywhere; color:var(--accent); font-weight:600; }
+details { border-bottom:1px solid var(--line); }
+summary { display:flex; align-items:center; justify-content:space-between; font-weight:600; cursor:pointer; padding:13px 0; }
+summary::-webkit-details-marker { display:none; }
+summary::after { content:""; width:8px; height:8px; margin:0 5px 5px 12px; flex:none;
+                 border:solid var(--accent); border-width:0 2px 2px 0; transform:rotate(45deg); }
+details[open] summary::after { transform:rotate(225deg); margin:5px 5px 0 12px; }
+details p { margin:0 0 14px; }
+code { overflow-wrap:anywhere; font:0.94em ui-monospace,Consolas,monospace; }
+#policy { max-width:100%; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <svg aria-hidden="true" viewBox="0 0 32 36" width="28" height="32" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="currentColor" d="M16 2 3 7v10c0 7 5 13 13 17 8-4 13-10 13-17V7Z"/>
+    <path stroke="var(--warm)" d="M10 12v11m12-11v11M10 17h12"/>
+  </svg>
+  Claude Haven <span>本机离线检查</span>
+</header>
+<h1>浏览器隐私检查</h1>
+<p>网站能把语言、时区和设备特征拼在一起，像对照指纹一样辨认浏览器。你可以先看看这个页面能读到什么，再决定要不要调整设置。</p>
+
+<section class="panel" aria-label="检查和复测">
+  <strong>点按钮后才读取时区和首选语言。</strong>
+  <p class="note">其他项目只查浏览器有没有提供相应接口。全程不联网，不保存结果，也不改设置。</p>
+  <div class="actions">
+    <button id="run" type="button" aria-controls="results" disabled>开始检查</button>
+    <button id="clear" type="button" hidden>清除结果</button>
+  </div>
+  <noscript>当前浏览器禁用了脚本，无法检查。仍可阅读下方的设置建议。</noscript>
+  <p role="status" id="status"></p>
+  <div id="results" hidden>
+    <dl>
+      <dt>浏览器时区</dt><dd id="zone"></dd>
+      <dt>首选语言</dt><dd id="language"></dd>
+    </dl>
+    <strong>可用于识别设备的接口</strong>
+    <dl>
+      <dt>处理器线程数</dt><dd id="cores"></dd>
+      <dt>屏幕信息</dt><dd id="screen"></dd>
+      <dt>网页画布 Canvas</dt><dd id="canvas"></dd>
+      <dt>三维图形 WebGL</dt><dd id="webgl"></dd>
+    </dl>
+    <p class="note">“可见”只说明接口存在。本页没有读取硬件参数、绘制图像或生成设备编号。“未发现”也不能证明已开启防指纹保护。</p>
+  </div>
+</section>
+
+<h2>怎样减少暴露</h2>
+<p class="note">先记下原设置。改完后查看浏览器的保护提示，再回到这里复测。即使保护已生效，接口也可能仍然可见。</p>
+<details>
+  <summary>下载 Firefox 防指纹模板 · Windows 和 Linux</summary>
+  <p>适合自己管理的 Firefox 142 及以上或长期支持版 ESR 140.2 及以上。模板默认开启跟踪保护，拦截已知指纹脚本，减少可供识别的信息，允许用户自行调整。</p>
+  <p><strong>安装可能影响共用这份 Firefox 的所有用户。</strong>已有策略或同名文件时请勿覆盖。只想调整自己的浏览器，或使用 Mac 和手机，请按下方说明手动设置。</p>
+  <button type="button" id="policy" disabled>下载 policies.json</button>
+  <p id="policyStatus" role="status" class="note">点击后在本机生成固定模板，不含检查结果，不会自动安装。</p>
+  <p>先在地址栏输入 <code>about:policies</code> 确认没有已有策略。退出 Firefox，将文件放到 Firefox 安装目录的 <code>distribution</code> 文件夹。重启后回到该页，确认已启用 <code>EnableTrackingProtection</code> 且没有报错。</p>
+  <p>如需撤销，退出 Firefox，只移走自己刚放入且未被修改的模板。重新打开浏览器，核对策略和原来的保护设置。</p>
+</details>
+<details>
+  <summary>Firefox · 电脑和 Android</summary>
+  <p>打开「设置 → 隐私与安全 → 增强型跟踪保护」，选择「严格」，同时限制已知和疑似收集指纹的脚本。重新加载常用网站，点地址栏旁的盾牌查看该站点的保护状态。</p>
+  <p>遇到视频或登录异常，先恢复原设置再试。临时对某个网站关闭保护后，记得用盾牌按钮重新开启。</p>
+</details>
+<details>
+  <summary>Safari · Mac 和 iPhone</summary>
+  <p>Mac 上打开「Safari 浏览器 → 设置 → 高级」，把高级跟踪和指纹识别保护设为所有浏览。如果网页功能异常，可恢复原选项。</p>
+  <p>iPhone 上打开「设置 → App → Safari 浏览器」，确认已开启「防止跨网站跟踪」。这项设置限制第三方网站数据，无法单凭它确认防指纹效果。</p>
+</details>
+<details>
+  <summary>Chrome · 电脑</summary>
+  <p>打开「设置 → 语言」，在首选语言中移除不用的语言。保留平时需要的语言，以免网页显示错误。</p>
+  <p>再到「设置 → 隐私和安全 → 网站设置」，逐项检查位置、摄像头和麦克风，撤销不再需要的授权。网站权限需在浏览器里核对，本页不请求这些权限。</p>
+</details>
+<h2>这次结果适用于哪里</h2>
+<p class="note">只适用于打开本页的浏览器窗口。其他网站可能受单独设置影响。浏览器时区和语言也无法说明你的实际位置、网络出口或 Claude 桌面端和手机 App 读到了什么。</p>
+</main>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const run = byId("run"), clear = byId("clear"), results = byId("results");
+const fields = [
+  ["zone", "浏览器时区", () => Intl.DateTimeFormat().resolvedOptions().timeZone],
+  ["language", "首选语言", () => navigator.language],
+  ["cores", "处理器线程数", () => "hardwareConcurrency" in navigator],
+  ["screen", "屏幕信息", () => "screen" in window],
+  ["canvas", "网页画布", () => "HTMLCanvasElement" in window],
+  ["webgl", "三维图形", () => "WebGLRenderingContext" in window || "WebGL2RenderingContext" in window]
+];
+
+function readField(read) {
+  try {
+    const value = read();
+    if (typeof value === "boolean") return value ? "可见" : "未发现";
+    if (typeof value === "string" && value.trim()) return value;
+  } catch { /* A browser may deny access to individual fields. */ }
+  return "无法读取";
+}
+
+run.onclick = () => {
+  const changed = [];
+  let unreadable = false;
+  for (const [id, title, read] of fields) {
+    const cell = byId(id);
+    const value = readField(read);
+    if (value === "无法读取") unreadable = true;
+    if (value !== cell.textContent) changed.push(title);
+    cell.textContent = value;
+  }
+  byId("status").textContent = results.hidden ? "已检查。再次检查可与本次结果对比。"
+    : changed.length ? changed.join("、") + "与上次结果不同。" : "与上次结果相同。";
+  if (unreadable) byId("status").textContent += "未读到的项目暂时无法核实。";
+  results.hidden = clear.hidden = false;
+  run.textContent = "重新检查";
+};
+
+function reset() {
+  results.hidden = clear.hidden = true;
+  for (const [id] of fields) byId(id).textContent = "";
+  byId("status").textContent = "";
+  run.textContent = "开始检查";
+}
+
+clear.onclick = () => { reset(); run.focus(); };
+window.addEventListener("pagehide", reset);
+run.disabled = false;
+
+const policy = byId("policy");
+policy.onclick = () => {
+  const template = {policies: {EnableTrackingProtection: {
+    Value: true, Fingerprinting: true, SuspectedFingerprinting: true, Locked: false
+  }}};
+  const status = byId("policyStatus");
+  try {
+    const file = new Blob([JSON.stringify(template, null, 2) + "\n"], {type: "application/json"});
+    const link = document.createElement("a");
+    link.download = "policies.json";
+    const url = URL.createObjectURL(file);
+    try {
+      link.href = url;
+      link.click();
+      status.textContent = "请查看浏览器的下载记录。下载不会自动安装模板。";
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+  } catch {
+    status.textContent = "无法生成下载，请按下方 Firefox 说明手动设置。";
+  }
+};
+policy.disabled = false;
+</script>
+</body>
+</html>
