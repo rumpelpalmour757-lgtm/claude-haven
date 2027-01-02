@@ -78,6 +78,23 @@ class ClaudeLocalDataTests(unittest.TestCase):
                        "private-event-id", "another-id.bin"):
             self.assertNotIn(secret, out.getvalue())
 
+    def test_audit_totals_match_backup_scan_without_retaining_work_files(self):
+        self.seed(self.config / "skills" / "one" / "SKILL.md", b"abc")
+        self.seed(self.config / "skills" / "two" / "SKILL.md", b"defg")
+        self.seed(self.config / "history.jsonl", b"xyz")
+        self.seed(self.config / "skills" / "auth.json", b"ignored")
+        self.seed(self.project / "CLAUDE.md", b"fixture")
+        for sessions in (True, False):
+            files, dirs, skipped, roots = data.scan_work(self.config, self.project, include_sessions=sessions)
+            with patch.object(data, 'WorkFile', side_effect=AssertionError("unexpected backup entry")):
+                result = data.audit(self.config, self.project, include_sessions=sessions)
+            self.assertEqual(result['files'], len(files))
+            self.assertEqual(result['directories'], len(dirs))
+            self.assertEqual(result['bytes'], sum(entry.identity[3] for entry in files))
+            self.assertEqual(result['categories']['skills'], {'files': 2, 'bytes': 7})
+            for key, value in {**skipped, **roots}.items():
+                self.assertEqual(result[key], value)
+
     def test_telemetry_empty_absent_and_limited_are_separate_from_work_inventory(self):
         self.seed(self.config / "CLAUDE.md", b"work")
         self.seed(self.project / ".claude" / "telemetry" / "fixture", b"ignore")

@@ -313,7 +313,8 @@ def _describe_findings(findings):
     return text
 
 
-def scan_work(config, project=None, *, include_sessions=True):
+def scan_work(config, project=None, *, include_sessions=True, _counts=None):
+    """Share all selection and safety checks. Only backups need an ordered file inventory."""
     files = []
     directories = []
     skipped = {
@@ -337,10 +338,22 @@ def scan_work(config, project=None, *, include_sessions=True):
         try:
             info = checked_stat(source)
             if stat.S_ISDIR(info.st_mode):
-                directories.append(relative)
-                for entry in sorted(source.iterdir(), key=lambda item: item.name):
-                    visit(entry, relative / entry.name, category)
+                if _counts is not None:
+                    _counts["directories"] += 1
+                    for entry in source.iterdir():
+                        visit(entry, None, category)
+                else:
+                    directories.append(relative)
+                    for entry in sorted(source.iterdir(), key=lambda item: item.name):
+                        visit(entry, relative / entry.name, category)
             elif stat.S_ISREG(info.st_mode):
+                if _counts is not None:
+                    count = _counts["categories"].setdefault(category, {"files": 0, "bytes": 0})
+                    count["files"] += 1
+                    count["bytes"] += info.st_size
+                    _counts["files"] += 1
+                    _counts["bytes"] += info.st_size
+                    return
                 # Strip group/world write bits (0o022) when recording POSIX permissions.
                 mode = (info.st_mode & 0o755) if os.name == "posix" else None
                 files.append(WorkFile(source, relative, category, identity_of(info), mode))
@@ -427,20 +440,13 @@ def audit(config, project=None, *, include_sessions=True):
     on_unsupported_storage = config_unsupported or (
         project is not None and storage_problem(project) is not None
     )
-    files, directories, skipped, roots = scan_work(config, project, include_sessions=include_sessions)
+    counts = {"files": 0, "directories": 0, "bytes": 0, "categories": {}}
+    _, _, skipped, roots = scan_work(config, project, include_sessions=include_sessions, _counts=counts)
     skip_telemetry = config_unsupported or skipped.get("unsafe_or_unavailable_by_area", {}).get("user_config_root")
-    categories = {}
-    for entry in files:
-        count = categories.setdefault(entry.category, {"files": 0, "bytes": 0})
-        count["files"] += 1
-        count["bytes"] += entry.identity[3]
     summary = {
         **roots,
         **skipped,
-        "files": len(files),
-        "directories": len(directories),
-        "bytes": sum(entry.identity[3] for entry in files),
-        "categories": categories,
+        **counts,
         "mixed_account_state_backed_up": False,
         "contents_read": False,
         "network_or_synced_storage": on_unsupported_storage,

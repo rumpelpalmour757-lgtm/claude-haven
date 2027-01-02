@@ -11,6 +11,7 @@ import platform
 import stat
 import subprocess
 import sys
+import time
 
 import audit_client_boundary
 import live_network
@@ -71,17 +72,43 @@ def _ensure_unlinked_script(script_path):
         return False
 
 
-def capture_json(command):
+def _run_cancellable(command, cancelled, *, timeout, **options):
+    """Cancel only the child started here. Never look up or terminate a process by name."""
+    if cancelled():
+        return None
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **options) as child:
+        try:
+            while not cancelled():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                try:
+                    stdout, _ = child.communicate(timeout=min(remaining, 0.2))
+                except subprocess.TimeoutExpired:
+                    continue
+                return subprocess.CompletedProcess(command, child.returncode, stdout)
+        finally:
+            if child.poll() is None:
+                child.kill()
+            child.wait()
+    return None
+
+
+def capture_json(command, *, cancelled=None):
     try:
         run_kwargs = {
             "stdin": subprocess.DEVNULL,
-            "capture_output": True,
             "timeout": 70,
-            "check": False,
         }
         if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
             run_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-        result = subprocess.run(command, **run_kwargs)
+        if cancelled is None:
+            result = subprocess.run(command, capture_output=True, check=False, **run_kwargs)
+        else:
+            result = _run_cancellable(command, cancelled, **run_kwargs)
+            if result is None or cancelled():
+                return {"status": "unavailable", "reason": "collector-cancelled"}
     except (OSError, subprocess.SubprocessError):
         return {"status": "unavailable", "reason": "collector-start-or-timeout"}
     if result.returncode != 0:
@@ -781,7 +808,7 @@ def attach_monitor(report, raw):
 
 
 def build_report(system, config_dir=None, project_dir=None, evidence_directory=None, *, cancelled=None):
-    """Stop between local collectors, without starting the next one after cancellation."""
+    """Stop between collectors and interrupt the Windows desktop's own child collectors."""
     if cancelled is not None and cancelled():
         return None
     report = {
@@ -817,7 +844,7 @@ def build_report(system, config_dir=None, project_dir=None, evidence_directory=N
             if evidence_directory is not None:
                 # Preserve symlinks/junctions so Collect-WindowsEvidence.ps1 can reject reparse points.
                 command.extend(["-EvidenceDirectory", os.path.abspath(evidence_directory)])
-            report["network"] = capture_json(command)
+            report["network"] = capture_json(command, cancelled=cancelled)
     else:
         unix_collector = ROOT / "inspect_unix_network.py"
         if not _ensure_unlinked_script(unix_collector):
@@ -836,7 +863,7 @@ def build_report(system, config_dir=None, project_dir=None, evidence_directory=N
             local_data.extend(["--config-dir", str(config_dir)])
         if project_dir is not None:
             local_data.extend(["--project-dir", str(project_dir)])
-        report["claudeLocalData"] = capture_json(local_data)
+        report["claudeLocalData"] = capture_json(local_data, cancelled=cancelled if system == "Windows" else None)
 
     if cancelled is not None and cancelled():
         return None
