@@ -113,6 +113,8 @@ def _tls(sock):
 def _failure(error):
     if isinstance(error, ssl.SSLCertVerificationError):
         return "certificate"
+    if isinstance(error, ssl.SSLError):
+        return "failed"  # Its own error numbers overlap with the system's.
     codes = {error.errno, getattr(error, "winerror", None)}
     return "blocked" if codes & exit_check.BLOCKED else "failed"
 
