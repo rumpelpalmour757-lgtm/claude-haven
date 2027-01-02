@@ -84,6 +84,23 @@ pre { margin: 0; white-space: pre-wrap; font: 13px/1.6 inherit; font-family: inh
 .cards b { font-size: 18px; }
 .cards strong { font-size: 21px; }
 
+.tabs { display: flex; }
+.tabs button, .pick button { border: 2px solid var(--line); background: #fff; padding: 7px 17px; font-weight: 600; }
+.tabs button:first-child, .bt.pick button:first-child { border-radius: 10px 0 0 10px; }
+.tabs button:last-child, .bt.pick button:last-child { border-radius: 0 10px 10px 0; border-left: 0; }
+.tabs button[aria-pressed=true], .bt.pick button[aria-pressed=true] { background: var(--line); color: #fff; }
+.bt.pick { gap: 0; }
+.scan { display: grid; grid-template-columns: 260px 1fr; gap: 26px; }
+.scan > div:first-child { display: grid; gap: 8px; justify-items: center; align-content: start; }
+.code { border: 2px solid var(--frame); border-radius: 13px; background: #fff; padding: 6px; }
+.code img { width: 240px; height: 240px; display: block; }
+.url { user-select: text; overflow-wrap: anywhere; }
+.names { columns: 2; width: 460px; }
+.names span { color: var(--soft); margin-left: 8px; }
+.names b { font-size: 14px; }
+#big { padding: 14px; max-width: none; }
+#big img { display: block; margin: 0 auto 8px; image-rendering: pixelated; }
+
 .first { width: 320px; flex: none; background: var(--pale); border-right: 2px solid var(--line); padding: 34px 32px;
   display: flex; flex-direction: column; justify-content: center; gap: 14px; }
 .choice { display: flex; gap: 12px; align-items: center; }

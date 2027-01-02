@@ -81,6 +81,15 @@ if (name === 'install') {
     answer.backup = await text('#toast');
     await until(`document.querySelectorAll('.ls [data-act=restore]').length > 0`, 30);
     await picture('backup');
+    await page('phone');
+    await until(`!!document.querySelector('.code img')?.naturalWidth && document.querySelectorAll('.names li').length === 8`, 15);
+    await picture('phone-android');
+    await press('[data-act=big]');
+    await picture('phone-code');
+    await press('#big button');
+    await press('[data-act=phone][data-arg=iphone]');
+    answer.phone = await text('.sws');
+    await picture('phone-iphone');
     await page('more');
     await picture('settings');
   } else if (name === 'restore') {

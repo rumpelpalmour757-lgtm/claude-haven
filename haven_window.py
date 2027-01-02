@@ -124,16 +124,26 @@ class Api:
             import machine_network
             machine_network.uninstall()
 
+    def phones(self):
+        return core.phones()
+
+    def phone_file(self, kind):
+        return self._save(core.PHONE_FILES[kind], core.phone_file(kind), "已经保存。里面只有规则，没有线路和订阅。")
+
     def export(self):
-        import webview
         if not self._result:
             return {"done": False, "text": "先检查一次，再导出。"}
         name = f"Claude-Haven-{time.strftime('%Y%m%d-%H%M')}.txt"
+        return self._save(name, core.report(self._result, self._state).encode(),
+                          "已经保存。里面没有地址、网络名字和口令，可以发给帮你的人。")
+
+    def _save(self, name, data, text):
+        import webview
         chosen = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=name)
         if not chosen:
             return {"done": False, "text": ""}
-        Path(chosen if isinstance(chosen, str) else chosen[0]).write_text(core.report(self._result, self._state), "utf-8")
-        return {"done": True, "text": "已经保存。里面没有地址、网络名字和口令，可以发给帮你的人。"}
+        Path(chosen if isinstance(chosen, str) else chosen[0]).write_bytes(data)
+        return {"done": True, "text": text}
 
 
 def _webview2():

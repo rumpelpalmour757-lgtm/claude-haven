@@ -3,6 +3,7 @@
 Nothing here runs on import. Results hold fixed words, counts and times, never an address, a network
 name or a path. Only `site()` contacts a website (example.com), and only when the person left that on.
 """
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import ctypes
@@ -38,6 +39,7 @@ CLIENTS = {name: title for name, title in {**machine_inventory._LAUNCHERS, **mac
 PAGES = {
     "v2rayn": "https://github.com/2dust/v2rayN/releases/latest",
     "killswitch": "https://github.com/rumpelpalmour757-lgtm/claude-haven/blob/main/WINDOWS-KILL-SWITCH.md",
+    "v2rayng": "https://github.com/2dust/v2rayNG/releases/latest",
     "claude": "https://code.claude.com/docs/en/setup",
 }
 
@@ -933,6 +935,29 @@ def restore(identity):
 
 
 # --- Opening things outside the window ---------------------------------------------------------------
+
+# --- The phone -------------------------------------------------------------------------------------
+
+# The repository's own rule files, shown and saved exactly as they are. They hold no line or subscription.
+PHONE = Path(__file__).with_name("mobile")
+PHONE_FILES = {"android": "android-v2rayng-claude-routing.json", "iphone": "shadowrocket-local-proxy.conf"}
+IPHONE_URL = "https://raw.githubusercontent.com/rumpelpalmour757-lgtm/claude-haven/main/mobile/" + PHONE_FILES["iphone"]
+WAYS = {"proxy": "走代理", "direct": "直连", "block": "拦下"}
+
+
+def phone_file(kind):
+    return (PHONE / PHONE_FILES[kind]).read_bytes()
+
+
+def phones():
+    """Both codes and the names to compare with on the phone. What the phone shows, only the person can see."""
+    def image(path, kind):
+        return f"data:image/{kind};base64," + base64.b64encode(path.read_bytes()).decode()
+    return {"android": image(PHONE / "android-v2rayng-claude-routing-qr.png", "png"),
+            "iphone": image(Path(__file__).with_name("ui") / "iphone-qr.svg", "svg+xml"),
+            "rules": [{"name": r["remarks"], "way": WAYS[r["outboundTag"]]} for r in json.loads(phone_file("android"))],
+            "url": IPHONE_URL, "dns": "https://cloudflare-dns.com/dns-query"}
+
 
 def open_folder(path):
     if WINDOWS:

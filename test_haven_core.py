@@ -1,4 +1,6 @@
 """The main window's checks: every state on screen comes from evidence, and a missing answer stays open."""
+import base64
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -247,7 +249,7 @@ class WindowTests(unittest.TestCase):
         self.assertNotIn('/*style*/', page)
         self.assertNotIn('/*script*/', page)
         self.assertIn("default-src 'none'", page)
-        self.assertEqual(re.findall(r'(?:src|href)="(?!#)[^"]*"|url\(|@import|https?://', page), [])
+        self.assertEqual(re.findall(r'(?:src|href)="(?!#|\$\{m\[phone\]\}")[^"]*"|url\(|@import|https?://', page), [])
 
     def test_the_page_calls_only_what_exists(self):
         script = (haven_window.UI / 'app.js').read_text('utf-8')
@@ -280,6 +282,33 @@ class WindowTests(unittest.TestCase):
                 text = core.report(result, state)
         self.assertIn('断了 40 秒', text)
         self.assertEqual(re.findall(r'\d+\.\d+\.\d+|[A-Za-z]:\\|/home|/tmp', text), [])
+
+
+class PhoneTests(unittest.TestCase):
+    def test_the_app_hands_out_the_repository_files_unchanged(self):
+        root = Path(core.__file__).with_name('mobile')
+        for kind, name in (('android', 'android-v2rayng-claude-routing.json'), ('iphone', 'shadowrocket-local-proxy.conf')):
+            self.assertEqual(core.phone_file(kind), (root / name).read_bytes())
+            with TemporaryDirectory() as folder:
+                api = haven_window.Api(core.State(Path(folder) / 'state.json'))
+                with patch.object(api, '_save', side_effect=lambda n, data, text: (n, data)) as save:
+                    self.assertEqual(api.phone_file(kind), (name, (root / name).read_bytes()))
+                save.assert_called_once()
+        data = core.phones()
+        self.assertTrue(data['android'].startswith('data:') and data['iphone'].startswith('data:'))
+        self.assertEqual(base64.b64decode(data['android'].split(',')[1]),
+                         (root / 'android-v2rayng-claude-routing-qr.png').read_bytes())
+
+    def test_the_names_to_compare_are_the_eight_rules(self):
+        self.assertEqual([(r['name'], r['way']) for r in core.phones()['rules']], [
+            ('Block QUIC', '拦下'), ('Claude+Google', '走代理'), ('Anthropic v4', '走代理'), ('Anthropic v6', '拦下'),
+            ('LAN IP', '直连'), ('LAN+CN Domain', '直连'), ('CN IP', '直连'), ('Proxy Fallback', '走代理')])
+
+    def test_the_iphone_code_was_read_back_for_this_address(self):
+        # The picture was decoded when it was made. Change both together.
+        code = Path(core.__file__).with_name('ui') / 'iphone-qr.svg'
+        self.assertEqual(core.IPHONE_URL, 'https://raw.githubusercontent.com/rumpelpalmour757-lgtm/claude-haven/main/mobile/shadowrocket-local-proxy.conf')
+        self.assertEqual(hashlib.sha256(code.read_bytes()).hexdigest(), '1a6bdee21d58715a47c6b954ad3b1d76ee0297662bd29789160b67c3d4234fd1')
 
 
 if __name__ == '__main__':

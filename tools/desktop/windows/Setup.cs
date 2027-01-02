@@ -403,7 +403,7 @@ internal static class Setup
         Local(Desktop);
         stage = 21;
         Require(!Exists(Install) && !Exists(Shortcuts[0]) && !Listed() && Task() == null,
-                "这台电脑有旧版 Claude Haven，没有改动。v0.9.0 请先用原压缩包里的「卸载.exe」移除，再装这一版。");
+                "这台电脑上的 Claude Haven 不完整，或有同名文件，没有改动。请先用它原来的安装包卸载，再装这一版。");
         string id = Guid.NewGuid().ToString("N"), staging = Path.Combine(Programs, "Haven-" + id);
         int copied = 0;
         bool state = false, marked = false, registered = false, listed = false;
@@ -495,8 +495,8 @@ internal static class Setup
         finally { NetApiBufferFree(buffer); }
     }
 
-    // An earlier one-file version, whose program this setup can replace. Older packages need their own remover.
-    static bool Updatable() { return Exists(Install) && Exists(Remover) && Exists(Receipt) && Listed() && Task() != null; }
+    // An earlier version that this setup can replace. v0.9.0 had the same receipt and task, but no Settings entry.
+    static bool Updatable() { return Exists(Install) && Exists(Receipt) && Listed() == Exists(Remover) && Task() != null; }
 
     static void WaitForWindow()
     {
@@ -520,14 +520,18 @@ internal static class Setup
         string id = ReadSmall(Receipt);
         Require(Regex.IsMatch(id, @"^[a-f0-9]{32}\z"), "安装记录无效。");
         Watch(id);
-        CheckListed(id);
+        bool wasListed = Listed();
         var listing = new Dictionary<string, object>();
-        using (var root = Machine())
-        using (var key = root.OpenSubKey(AppsKey))
-            foreach (string name in key.GetValueNames()) listing[name] = key.GetValue(name);
-        Version old;
-        Require(Version.TryParse(listing["DisplayVersion"] as string, out old)
-                && old <= new Version(Self.GetName().Version.ToString(3)), "已经装着更新的版本，没有改动。");
+        if (wasListed)
+        {
+            CheckListed(id);
+            using (var root = Machine())
+            using (var key = root.OpenSubKey(AppsKey))
+                foreach (string name in key.GetValueNames()) listing[name] = key.GetValue(name);
+            Version old;
+            Require(Version.TryParse(listing["DisplayVersion"] as string, out old)
+                    && old <= new Version(Self.GetName().Version.ToString(3)), "已经装着更新的版本，没有改动。");
+        }
         stage = 51;
         Require(!Exists(Path.Combine(Programs, "ClaudeHavenAccountGuard")), "专用账户保护开着。请先在旧版工具里撤销，再更新。");
         Require(!OwnsNetwork(id), "整机网络正由 Claude Haven 管理。请先在旧版工具里撤销，再更新。");
@@ -543,7 +547,7 @@ internal static class Setup
             Directory.Move(Install, aside);
             moved = true;
             foreach (string path in links) DropShortcut(path, id);
-            Unlist(id);
+            if (wasListed) Unlist(id);
             InstallApp();
         }
         catch
@@ -551,7 +555,7 @@ internal static class Setup
             int failed = stage;
             stage = 53;
             if (moved) Directory.Move(aside, Install);
-            if (!Listed()) using (var root = Machine())
+            if (wasListed && !Listed()) using (var root = Machine())
             using (var key = root.CreateSubKey(AppsKey))
                 foreach (var item in listing) key.SetValue(item.Key, item.Value);
             foreach (string path in links) if (!Exists(path)) AddShortcut(path, id);
@@ -562,7 +566,7 @@ internal static class Setup
         }
         stage = 54;
         // Someone who removed the desktop icon does not want it back.
-        if (!links.Contains(Shortcuts[1])) DropShortcut(Shortcuts[1], ReadSmall(Receipt));
+        if (wasListed && !links.Contains(Shortcuts[1])) DropShortcut(Shortcuts[1], ReadSmall(Receipt));
         try { DeleteTree(aside); } catch (IOException) {} catch (UnauthorizedAccessException) {}
     }
 

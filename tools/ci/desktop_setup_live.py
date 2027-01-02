@@ -1,6 +1,7 @@
 """Install, fail, open and remove the real one-file Windows setup on a disposable GitHub runner."""
 import base64
 import ctypes as c
+import hashlib
 import http.client
 import io
 import json
@@ -10,7 +11,9 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import winreg
+import zipfile
 
 HERE = Path(__file__).resolve().parent
 OUTPUT = Path(os.environ['RUNNER_TEMP']) / 'haven-desktop'
@@ -27,6 +30,8 @@ LOCAL = Path(os.environ['LOCALAPPDATA'])
 CLAUDE = Path.home() / '.local/bin/claude.exe'
 HOSTS = Path(os.environ['SystemRoot']) / 'System32/drivers/etc/hosts'
 TEST_PORT = r'SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+OLD = ('https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/download/v0.9.0/Claude-Haven-v0.9.0-windows-x64.zip',
+       '51bbf9a7ed2d5e3416df5fcaa6b454b38c4585660ca2e234ec97e825269d9c3b')
 RUN = r'Software\Microsoft\Windows\CurrentVersion\Run'
 
 
@@ -99,6 +104,28 @@ def update():
     run(FOLDER / '卸载.exe', 0)
     absent()
     run(SETUP, 0)
+
+
+def update_from_release():
+    """v0.9.0 as published: a failure brings it back, success replaces it without its original archive."""
+    data = urllib.request.urlopen(OLD[0], timeout=60).read()
+    assert hashlib.sha256(data).hexdigest() == OLD[1]
+    folder = OUTPUT / 'v0.9.0'
+    zipfile.ZipFile(io.BytesIO(data)).extractall(folder)
+    installer, = folder.rglob('安装.exe')
+    run(installer, 0)
+    marker = EXE.stat().st_ino
+    interrupted(25)
+    assert EXE.stat().st_ino == marker and listed() is None and LINKS[0].exists()
+    powershell('Start-ScheduledTask -TaskName ClaudeHavenMachineWatch')
+    time.sleep(10)
+    fresh_status()
+    run(SETUP, 0)
+    assert EXE.stat().st_ino != marker and listed() and all(link.exists() for link in LINKS)
+    fresh_status()
+    run(FOLDER / '卸载.exe', 0)
+    absent()
+    print('PASS update from the published v0.9.0, and back to it after a failure', flush=True)
 
 
 def failed_install_undoes_itself():
@@ -213,13 +240,14 @@ def pages():
         assert startup() == f'"{EXE}" --boot-check', startup()
         assert seen['title'] and '正在' not in seen['title'], seen
         assert '备好了' in seen['backup'] or '已经备份' in seen['backup'], seen
+        assert '全局路由' in seen['phone'], seen
         (settings / 'guiNConfig.json').write_text('{"made": "damaged"}')
         text = tour('restore')['toast']
         assert '已经还原' in text and 'for this test' in (settings / 'guiNConfig.json').read_text(), text
     finally:
         powershell('Remove-NetFirewallRule -Name HavenTourRule')
     subprocess.run([EXE, '--boot-check'], check=True, timeout=120)
-    print('PASS four pages, protection release, startup entry, backup and restore', flush=True)
+    print('PASS every page, protection release, startup entry, backup and restore', flush=True)
 
 
 class Steady:
@@ -301,6 +329,7 @@ def main():
     sys.path[:0] = [str(HERE.parents[1]), str(HERE)]
     absent()
     failed_install_undoes_itself()
+    update_from_release()
     with Steady():
         started = time.monotonic()
         run(SETUP, 0)

@@ -6,11 +6,11 @@ const call = (name, ...a) => window.pywebview.api[name](...a);
 const icon = k => `<svg class="ic"><use href="#i-${k}"/></svg>`;
 const logo = s => `<svg width="${s}" height="${s}" aria-hidden="true"><use href="#logo"/></svg>`;
 const clock = at => new Date(at * 1000).toTimeString().slice(0, 5);
-const PAGES = { home: ['home', '总览'], sos: ['sos', '断网急救'], guard: ['shield', '防护'], backup: ['box', '备份'], more: ['gear', '设置'] };
+const PAGES = { home: ['home', '总览'], sos: ['sos', '断网急救'], guard: ['shield', '防护'], backup: ['box', '备份'], phone: ['phone', '手机'], more: ['gear', '设置'] };
 const MARKS = { ok: 'M5 10.5l3.5 3.5L15 7', add: 'M10 5v10M5 10h10', self: 'M10 5v6M10 14.5v.5', warn: 'M10 5v6M10 14.5v.5' };
 const mark = s => `<i class="mark ${s}"><svg viewBox="0 0 20 20"><path d="${MARKS[s] || MARKS.warn}"/></svg></i>`;
 
-let me = {}, page = 'home', seen = null, checking = false, working = '', log = '', copies = {};
+let me = {}, page = 'home', seen = null, checking = false, working = '', log = '', copies = {}, phone = 'android', found = {};
 
 function toast(text) {
   if (!text) return;
@@ -61,6 +61,42 @@ function scene(stops) {
 ${label(126, '这台电脑', at.pc)}${label(394, '代理', at.proxy)}${label(618, '出口', at.exit)}${label(803, '网站', at.site)}</svg>`;
 }
 
+const PHONES = {
+  android: {
+    name: '安卓', code: '点一下放大，用 v2rayNG 扫', save: '另存规则文件', page: 'v2rayng', pageName: 'v2rayNG 官方下载页',
+    steps: ['装好 v2rayNG。也可以接上数据线，让电脑上的 AI 按仓库里的安卓说明代装。',
+      '以前改过规则的，先到「路由设置」右上角菜单里点「导出规则集至剪贴板」，粘贴到备忘录存好。',
+      '同一个菜单里点「从二维码导入规则集」，扫左边的码，原来的规则会被换掉。扫不动，就把规则文件发到手机，复制全文，改点「从剪贴板导入规则集」。',
+      '到「设置」打开「启用本地 DNS」，「远程 DNS」填 {dns}。',
+      '导入你自己的订阅，选好节点，点启动，允许 VPN。已经连着的，先停止再启动。',
+      '在系统的电池设置里，把 v2rayNG 设成不限制后台。'],
+    covers: '8 条生态分流：Claude 和 Google 走代理，国内和局域网直连，其余也走代理。UDP 443 和 Anthropic 的 IPv6 会拦下。',
+    checks: [
+      ['「路由设置」里从上到下正好是这 8 条，都开着', '名字和顺序都要一样：', 'v2rayNG 自带的也是 8 条，但名字是「阻断udp443」「代理Google」这些中文，那不是这一套，请重新扫码。前面多出来的是锁定的旧规则，先解锁再删掉。'],
+      ['启动后，手机状态栏有 VPN 标记', '导入规则以后，要停止再启动一次才会生效。', '回到 v2rayNG 主页点启动，系统问 VPN 时点确定。'],
+      ['点主页底部的连接测试，显示连接成功', '这说明选中的节点能用。', '换一个节点再试，或者更新订阅。'],
+      ['一个国内网站和一个国外网站都能打开', '各开一个平时不用的网站，免得看到的是旧页面。', '只有国内打不开，检查「启用本地 DNS」。只有国外打不开，换节点。'],
+    ],
+    back: '到「路由设置」右上角菜单，复制先前存好的内容，点「从剪贴板导入规则集」，再停止并启动一次。没存过的，点「导入预定义规则集」能回到软件自带的规则。',
+  },
+  iphone: {
+    name: 'iPhone', code: '点一下放大，用 iPhone 相机扫', save: '另存配置文件',
+    steps: ['从 App Store 装好小火箭（Shadowrocket），加入你自己的订阅或节点。',
+      '点底部「配置」，记下现在打勾的是哪一份，方便改回来。',
+      '用相机扫左边的码，在小火箭里点下载。扫了没反应，就点「配置」右上角的加号，粘贴下面的网址。也可以另存文件，用隔空投送发过去。',
+      '点刚下载的那一份，选「使用配置」。',
+      '回到「首页」，「全局路由」选「配置」，选好节点，打开最上面的开关，允许 VPN。'],
+    covers: '全部走代理的模板：只有本机和局域网直连（11 条），公网 IPv6 拦下，其余全走你选的节点，国内网站也走。<br>没有国内直连，没有单独的 Claude 生态清单，也不拦 UDP 443，和安卓那 8 条不一样。',
+    checks: [
+      ['「配置」里打勾的是 shadowrocket-local-proxy.conf', '', '点它，再选「使用配置」。'],
+      ['「首页」的「全局路由」是「配置」', '选成「直连」或「代理」时，这份规则不起作用。', '点「全局路由」，选「配置」。'],
+      ['打开开关后，状态栏有 VPN 标记', '', '关掉再打开一次开关，系统问 VPN 时点允许。'],
+      ['点「连通性测试」，选中的节点有延迟数字', '这说明节点能用。', '换一个节点再试，或者更新订阅。'],
+      ['一个国内网站和一个国外网站都能打开', '两个都会走你的节点，国内网站慢一点是正常的。', '先换节点。还不行就照下面的办法改回去。'],
+    ],
+    back: '在「配置」里点原来那一份，选「使用配置」，再左滑删掉这一份。',
+  },
+};
 const blank = [['pc', '正在看'], ['proxy', '正在看'], ['exit', '正在看'], ['site', '正在看']].map(([name, note]) => ({ name, note, state: 'unknown' }));
 const head = (title, text, buttons = '') => `<div class="head"><div><h3>${esc(title)}</h3><p>${esc(text)}</p></div><div class="bt">${buttons}</div></div>`;
 const button = (act, text, main = '', arg = '') => `<button data-act="${act}" data-arg="${esc(arg)}"${main && ' class="p"'}${working ? ' disabled' : ''}>${working === act + arg ? '<i class="busy"></i>' : ''}${esc(text)}</button>`;
@@ -116,6 +152,24 @@ const draw = {
       + `<div class="note">备份里有线路口令。别发给别人，也别放进公开仓库。</div>`
       + `<h4>以前的备份</h4><div class="ls">${old || '<div><span>备份之后会列在这里。</span></div>'}</div>`
       + (rows.length ? `<div><button class="link" data-act="open" data-arg="backups">打开备份文件夹</button></div>` : '');
+  },
+  phone() {
+    const p = PHONES[phone], m = me.phones;
+    const marks = p.checks.map((_, i) => found[phone + i]);
+    const wrong = marks.filter(x => x === 'no').length, open = marks.filter(x => !x).length;
+    const verdict = wrong ? `有 ${wrong} 项不对` : open ? `还有 ${open} 项待核实` : '你核对过，都对上了';
+    const names = m ? `<ol class="names">${m.rules.map(r => `<li><b>${esc(r.name)}</b><span>${esc(r.way)}</span></li>`).join('')}</ol>` : '';
+    const rows = p.checks.map(([title, how, fix], i) => {
+      const s = found[phone + i];
+      return `<div><div><b>${title}</b><p>${how}</p>${phone === 'android' && !i ? names : ''}${s === 'no' ? `<p class="effect">${fix}</p>` : ''}</div>`
+        + `<div class="bt pick">${[['yes', '是'], ['no', '不是']].map(([v, t]) => `<button data-act="saw" data-arg="${i}-${v}" aria-pressed="${s === v}">${t}</button>`).join('')}</div></div>`;
+    }).join('');
+    return head('手机', '规则用仓库原有的，里面没有线路和订阅。', `<div class="tabs">${Object.entries(PHONES).map(([k, v]) => `<button data-act="phone" data-arg="${k}" aria-pressed="${k === phone}">${v.name}</button>`).join('')}</div>`)
+      + `<div class="scan"><div>${m ? `<button class="code" data-act="big" aria-label="放大二维码"><img src="${m[phone]}" alt="${p.name} 二维码"></button>` : ''}<p class="sm">${p.code}</p><div class="bt">${button('savephone', p.save, '', phone)}</div></div>`
+      + `<div><h4>怎么装</h4><ol>${p.steps.map(s => `<li>${s.replace('{dns}', m ? esc(m.dns) : '')}</li>`).join('')}</ol>${p.page ? `<button class="link" data-act="open" data-arg="${p.page}">${p.pageName}</button>` : m ? `<p class="sm url">${esc(m.url)}</p>` : ''}</div></div>`
+      + `<div class="note"><b>这套规则管什么</b><br>${p.covers}</div>`
+      + `<h4>装好后核对：${verdict}</h4><p class="sm">电脑看不到手机里的情况，要你照着手机上看到的点。</p><div class="sws">${rows}</div>`
+      + `<div class="note"><b>想改回去</b><br>${p.back}</div>`;
   },
   more() {
     const remove = { windows: '', mac: '退出后，把「应用程序」里的 Claude Haven 拖进废纸篓。', linux: '在系统的软件管理里找到 Claude Haven，点移除。' }[me.system];
@@ -202,6 +256,11 @@ async function copiesNow() {
 }
 
 const acts = {
+  phone: arg => { phone = arg; show(); $('.page').scrollTop = 0; },
+  saw: arg => { const [i, v] = arg.split('-'); found[phone + i] = found[phone + i] === v ? '' : v; show(); },
+  // Whole screen pixels for every square of the code: 149 across with its margin, and the small one scales freely.
+  big: () => { const box = $('#big'), size = Math.max(2, Math.floor(Math.min(innerHeight - 110, innerWidth - 60) / 149)) * 149; $('img', box).src = me.phones[phone]; $('img', box).width = size; $('button', box).onclick = () => box.close(); box.showModal(); },
+  savephone: kind => work('savephone' + kind, () => call('phone_file', kind)),
   check: look,
   leak: () => call('open', 'leak'),
   open: arg => call('open', arg),
@@ -274,6 +333,7 @@ function go(name) {
   show();
   $('.page').scrollTop = 0;
   if (name === 'backup') copiesNow();
+  if (name === 'phone' && !me.phones) call('phones').then(p => { me.phones = p; show(); });
   if (name === 'guard') call('startup').then(on => { me.startup = on; show(); });
 }
 
@@ -283,7 +343,7 @@ document.addEventListener('click', e => {
   else if (act && !act.disabled) acts[act.dataset.act](act.dataset.arg);
 });
 document.addEventListener('keydown', e => {
-  if (e.ctrlKey && e.key >= '1' && e.key <= '5' && !me.first) go(Object.keys(PAGES)[e.key - 1]);
+  if (e.ctrlKey && e.key >= '1' && e.key <= '6' && !me.first) go(Object.keys(PAGES)[e.key - 1]);
   if (e.key === 'F5') { e.preventDefault(); if (!me.first) look(); }
 });
 

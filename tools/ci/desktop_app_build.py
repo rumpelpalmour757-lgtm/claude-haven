@@ -71,6 +71,8 @@ def freeze(toolkit, work, mac):
         "--icon", toolkit / ("docs/images/logo.png" if mac else "docs/images/logo.ico"), "--add-data", f"{toolkit / 'docs'}:docs",
         "--add-data", f"{toolkit / 'ui'}:ui", "--add-data", f"{toolkit / 'leak-check.html'}:.",
         "--add-data", f"{toolkit / 'workbench.ico'}:.",
+        *(x for name in ("android-v2rayng-claude-routing.json", "android-v2rayng-claude-routing-qr.png",
+                         "shadowrocket-local-proxy.conf") for x in ("--add-data", f"{toolkit / 'mobile' / name}:mobile")),
         "--add-data", f"{toolkit / 'LICENSE'}:.", "--add-data", f"{toolkit / 'THIRD-PARTY-NOTICES.md'}:.",
     ]
     for name in ("pywebview", "bottle", "proxy_tools", "typing_extensions", "truststore",

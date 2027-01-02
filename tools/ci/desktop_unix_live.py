@@ -1,8 +1,10 @@
 """Install, open and remove the real macOS disk image or Debian package on a disposable runner."""
 import base64
+import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +29,9 @@ def screen(name, command):
     else:
         run('convert', target, '-quality', '60', small)
     print(f'::group::screenshot {name}\n' + base64.encodebytes(small.read_bytes()).decode() + '::endgroup::', flush=True)
+
+
+READY = '{"ready": true}'
 
 
 def self_test(exe):
@@ -62,6 +67,18 @@ def mac():
         remember(Path.home() / 'Library/Application Support/Claude Haven')
         run('/usr/bin/open', app)
         window(exe, lambda: screen('mac-home', camera))
+        # Finder's "Replace": the old copy goes, the new one comes, the person's choices live elsewhere.
+        kept = Path.home() / 'Library/Application Support/Claude Haven/state.json'
+        before = json.loads(kept.read_bytes())['ready']
+        shutil.rmtree(app)
+        run('/usr/bin/hdiutil', 'attach', '-quiet', '-nobrowse', '-readonly', '-mountpoint', volume, image)
+        try:
+            run('/usr/bin/ditto', volume / 'Claude Haven.app', app)
+        finally:
+            run('/usr/bin/hdiutil', 'detach', '-quiet', volume)
+        self_test(exe)
+        assert before is True and json.loads(kept.read_bytes())['ready'] is True
+        print('PASS disk image: replaced, choices kept', flush=True)
     finally:
         shutil.rmtree(app)
     assert not app.exists() and not Path('/Library/LaunchDaemons/org.claudehaven.machine-watch.plist').exists()
@@ -71,7 +88,8 @@ def mac():
 def remember(folder):
     """As if the person had been through the first screen."""
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / 'state.json').write_text('{"ready": true}')
+    (folder / 'state.json').write_text(READY)
+    return folder / 'state.json'
 
 
 def window(exe, picture):
@@ -94,7 +112,19 @@ def linux():
     entry = Path('/usr/share/applications/claude-haven.desktop')
     camera = ['import', '-window', 'root']
     assert not folder.exists()
+    # An older version first, so the real package is a true upgrade.
+    run('dpkg-deb', '-R', package, OUTPUT / 'older')
+    control = OUTPUT / 'older/DEBIAN/control'
+    control.write_text(re.sub(r'(?m)^Version: .*$', 'Version: 0.0.1', control.read_text('utf-8')), 'utf-8')
+    (OUTPUT / 'older/opt/claude-haven/only-in-the-old-version').touch()
+    older = OUTPUT / 'older.deb'
+    run('dpkg-deb', '--root-owner-group', '--build', OUTPUT / 'older', older, stdout=subprocess.DEVNULL)
+    run('sudo', 'apt-get', 'install', '-qy', older, stdout=subprocess.DEVNULL)
+    choices = remember(Path.home() / '.config/claude-haven')
     run('sudo', 'apt-get', 'install', '-qy', package, stdout=subprocess.DEVNULL)
+    assert not (folder / 'only-in-the-old-version').exists() and choices.read_text() == READY
+    choices.unlink()
+    print('PASS Debian package: upgraded from an older version, choices kept', flush=True)
     manager = subprocess.Popen(['openbox'])
     try:
         assert folder.stat().st_uid == 0 and not os.access(script, os.W_OK)
@@ -110,7 +140,7 @@ def linux():
         start()
 
         def pages():
-            for key, name in enumerate(('home', 'sos', 'guard', 'backup', 'settings'), 1):
+            for key, name in enumerate(('home', 'sos', 'guard', 'backup', 'phone', 'settings'), 1):
                 run('xdotool', 'key', f'ctrl+{key}')
                 time.sleep(3)
                 screen('linux-' + name, camera)

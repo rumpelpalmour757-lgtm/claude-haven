@@ -99,6 +99,7 @@ def _smoke(report):
     import haven_window
     import truststore  # noqa: F401
     import webview  # noqa: F401
+    haven_window.core.phones(), haven_window.core.phone_file("iphone")  # Raises when a bundled rule file is missing.
     if any(mark in haven_window.document() for mark in ("/*style*/", "/*script*/")) or not (
             Path(haven_window.__file__).with_name("leak-check.html").is_file()):
         return 11
