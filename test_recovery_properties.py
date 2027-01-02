@@ -313,6 +313,7 @@ class RecoveryProperties(unittest.TestCase):
                     patch("builtins.input", side_effect=answers), redirect_stdout(StringIO()), \
                     patch.object(rec, "recovery_lock", return_value=nullcontext(available)) as lock, \
                     patch.object(rec, "read_fast", return_value=snapshot()), \
+                    patch.object(rec, "_powershell", return_value=""), \
                     patch.object(rec, "supervise") as monitor, patch.object(rec, "verify_request") as send, \
                     patch.object(rec, "request_reload", side_effect=AssertionError):
                 self.assertEqual(rec.main(), 0)
