@@ -24,36 +24,41 @@ CAUSES = {
     'tunnel': '虚拟网卡掉了',
     'route': '流量没有走虚拟网卡',
     'proxy': '系统代理指向的本机端口没有在工作',
-    'guard': '环境包的断网规则把代理自己也拦住了',
     'dns': '域名解析不出来',
     'line': '线路或节点没有回应',
     'stuck': '虚拟网卡显示在线，但没有数据回来',
 }
+GAP_ROW = 'gap'  # Kept beside the outages in the same file, never counted as one.
 ACTIONS = {
     'none': '只记录，没有操作',
     'flush': '清除了域名缓存',
     'reload': '请 v2rayN 重启了一次服务',
     'manual': '没能操作 v2rayN，需要你点一次「重启服务」',
-    'rules': '没有操作，规则要由你来改',
+    'rules': '没有重启。电脑里开着环境包的断网规则，可能是它拦住了代理，要由你来改',
 }
 RESULTS = {
     'ongoing': '还没恢复',
     'recovered': '操作后恢复',
-    'self': '自己恢复',
+    'self': '自己恢复，期间没有任何操作',
+    'unclear': '恢复了，说不准是不是操作起的作用',
     'user': '虚拟网卡被关掉，或 v2rayN 退出了',
-    'unknown': '中途睡眠或中断，没看到结果',
+    'unknown': '待核实，中途睡眠、中断或读不到状态',
 }
 STATES = {
     'off': '没有开启', 'stopped': '已开启，但没有在运行', 'waiting': '等待第一次正常',
     'ok': '正常', 'checking': '发现异常，正在确认', 'down': '已断流', 'paused': '暂停判断',
+    'unknown': '读不到状态，待核实',
 }
 MODES = ('watch', 'recover')  # Record only, or also act.
 
 SAMPLE = 10          # Seconds between local readings.
-GAP = 60             # A longer silence means sleep or a stalled computer.
+GAP = 60             # Without a usable reading for longer, nothing is known: sleep, stall, no access.
 CONFIRM = 20         # A fault must last this long, over at least three readings.
 FLOWING = 20_000     # Bytes in one interval. Something works, so there is no hurry to act.
-PROBE_EVERY = 60     # At most one connection test a minute while nothing looks wrong.
+PROBE_EVERY = 60     # At most one connection test a minute,
+HURRY = 60           # except for this long after a fault appears or a step was taken, if we may act.
+SETTLE = 45          # After the network came back, the client gets this long to reconnect by itself.
+CREDIT = 120         # Healthy this soon after a step counts as recovered by it.
 COOLDOWN = 300       # After one attempt. Doubles up to an hour while attempts keep failing.
 CALM = 1800          # Healthy for this long forgets earlier failed attempts.
 
@@ -65,64 +70,89 @@ class Recovery:
         self.mode, self.probe, self.guard, self.flush = mode, probe, guard, flush
         self.reload, self.journal, self.wall = reload, journal, wall
         self.state, self.cause = 'waiting', None
-        self.last = self.previous = self.bad_since = self.healthy_since = self.outage = None
+        self.valid = self.previous = self.bad_since = self.healthy_since = self.outage = None
+        self.began = self.offline = self.asked = None
         self.armed = self.flowing = False
         self.families = frozenset()
         self.bad = self.tries = self.seen = 0
-        self.next_probe = self.next_try = 0
+        self.probed = -PROBE_EVERY
+        self.quiet_until = self.hurry_until = self.settled = self.next_try = 0
 
     def step(self, now, row, families=frozenset(), pid=None, own=False):
-        if self.last is not None and not 0 <= now - self.last <= GAP:
+        if row.reason not in ('ready', 'client', 'multiple', 'uplink', 'core', 'tunnel', 'route', 'proxy'):
+            return self.idle(now)
+        silence = 0 if self.valid is None else now - self.valid
+        if silence < 0 or silence > GAP:
             # Readings from before a sleep prove nothing, and Wi-Fi needs a moment after waking.
-            self._close(now, 'unknown')
-            self.previous = self.bad_since = self.healthy_since = None
-            self.bad, self.next_probe = 0, now + 15
-        self.last = now
+            self.idle(now)
+            self._again()
+            self.previous = self.healthy_since = None
+            self.quiet_until = now + 15
+            if silence > GAP:
+                self.journal(dict(start=int(self.wall() - silence), cause=GAP_ROW, action='none',
+                                  seconds=int(silence), result='unknown', steps=[]))
+        elif silence > 3 * SAMPLE and not self.outage:
+            self._again()  # Three failures in a row means without a hole between them.
+        self.valid = now
+        self._restarted(row)
         verdict = self._judge(now, row, families)
         if verdict == 'ok':
             self._healthy(now, families)
         elif verdict:
             self._fault(now, verdict, row, pid, own)
 
+    def idle(self, now):
+        """Nothing usable was read. After a minute the last state is no longer the current one."""
+        if self.valid is not None and not 0 <= now - self.valid <= GAP:
+            self._close(self.valid, 'unknown')  # Only the part that was really seen is counted.
+            self.state, self.cause = 'unknown', None
+
+    def _again(self):
+        self.bad, self.bad_since, self.offline = 0, None, None
+
     def _judge(self, now, row, families):
         """'ok', a cause, or None when this reading proves nothing either way."""
         if row.reason in ('client', 'multiple'):
             # The user closed v2rayN or runs another tunnel. Not ours to judge.
             self._close(now, 'user' if row.reason == 'client' else 'unknown')
-            self.state, self.cause, self.armed = 'paused', None, False
-            self.bad, self.bad_since, self.seen = 0, None, 0
+            self.state, self.cause, self.armed, self.seen = 'paused', None, False, 0
+            self._again()
             return None
-        if row.reason == 'uplink':
-            return 'offline'
-        if row.reason in ('core', 'tunnel', 'route', 'proxy'):
-            return row.reason
         if row.reason != 'ready':
-            return None
+            self.flowing = False  # Said about a tunnel that is gone by now.
+            return 'offline' if row.reason == 'uplink' else row.reason
         old, self.previous = self.previous, row
+        if old is not None and old.key != row.key:
+            self._moved(now)
         if 'ipv4' in self.families and 'ipv4' not in families:
             return 'route'  # IPv6 alone is not enough. Losing only IPv6 is not an outage.
         same = old is not None and old.key == row.key and row.sent >= old.sent and row.received >= old.received
         self.flowing = same and row.received - old.received >= FLOWING
         self.seen += 1
         self.armed = self.armed or self.seen >= 3  # The tunnel is up, so the user wants it to work.
-        if not (self.bad or self.outage):
-            if now < self.next_probe:
-                return 'ok' if self.flowing else None
-            # Ask only when somebody is sending, or right after the network changed.
-            if same and row.sent == old.sent:
-                return None
-        result = self.probe()
-        self.next_probe = now + PROBE_EVERY
+        worried = bool(self.bad or self.outage)
+        hurry = worried and self.mode == 'recover' and (now < self.hurry_until or self.probed < self.next_try <= now)
+        if now < self.quiet_until or now - self.probed < PROBE_EVERY and not hurry:
+            return 'ok' if self.flowing and not worried else None
+        # Ask only when somebody is sending, or right after the network changed.
+        if not worried and same and row.sent == old.sent:
+            return None
+        result, self.probed = self.probe(), now
         if result == 'ok':
             return 'ok'
         if (row.pending or 0) >= diag.PENDING_MIN:
             return 'line'
         return 'dns' if result == 'dns' else 'stuck'
 
+    def _moved(self, now):
+        """Another network, or the same one back. What failed before says nothing about now."""
+        self._again()
+        self.settled = now + SETTLE
+        self.hurry_until = now + SETTLE + HURRY
+
     def _healthy(self, now, families):
-        if self.outage:
-            self._close(now, 'recovered' if self.outage['action'] in ('flush', 'reload') else 'self')
-        self.bad, self.bad_since = 0, None
+        self._close(now, None)
+        self._again()
         self.armed, self.state, self.cause = True, 'ok', None
         self.families = families or self.families
         if self.healthy_since is None:
@@ -135,53 +165,90 @@ class Recovery:
             self.state, self.cause = 'waiting', cause
             return
         self.healthy_since = None
+        offline = cause == 'offline'
+        if self.offline is not None and offline != self.offline:
+            self._moved(now)
+        self.offline = offline
         self.bad += 1
         if self.bad_since is None:
             self.bad_since = now
+            self.hurry_until = max(self.hurry_until, now + HURRY)
         lasted = now - self.bad_since
-        if not self.outage and (self.bad < 3 or lasted < CONFIRM):
-            self.state, self.cause = 'checking', cause
-            return
+        sure = self.bad >= 3 and lasted >= CONFIRM
+        if self.outage and self.outage['cause'] == 'offline' and not offline and sure:
+            self._close(self.bad_since, None)  # The network did come back. This is something else.
         if not self.outage:
-            self.outage = dict(start=int(self.wall() - lasted), cause=cause, action='none', seconds=0, result='ongoing')
-        elif self.outage['cause'] == 'offline' or self.outage['action'] == 'none':
+            if not sure:
+                self.state, self.cause = 'checking', cause
+                return
+            self.began = self.bad_since
+            self.outage = dict(start=int(self.wall() - lasted), cause=cause, action='none', seconds=0,
+                               result='ongoing', steps=[])
+        elif not offline and self.outage['cause'] != 'offline' and not self.outage['steps']:
             self.outage['cause'] = cause
-        self.state, self.cause = 'down', self.outage['cause']
-        self.outage['seconds'] = int(lasted)
+        self.state, self.cause = 'down', cause if offline else self.outage['cause']
+        self.outage['seconds'] = int(now - self.began)
         self.journal(self.outage)
         # A dead line is rarely fixed by a restart, and a restart would cut what still flows.
         patience = 180 if cause == 'line' or self.flowing else CONFIRM
-        if self.mode == 'recover' and cause != 'offline' and lasted >= patience and now >= self.next_try:
+        if (self.mode == 'recover' and not offline and sure and lasted >= patience
+                and now >= max(self.next_try, self.settled)):
             self._act(now, cause, row, pid, own)
-            self.cause = self.outage['cause'] if self.outage else None
             if self.outage:
                 self.journal(self.outage)
 
     def _act(self, now, cause, row, pid, own):
+        self.hurry_until = now + HURRY
+        if cause == 'dns':
+            self._did(now, 'flush', self.flush())
+            if self.probe() == 'ok':
+                return  # The next reading confirms it.
         if cause in ('dns', 'stuck', 'line') and not row.pending and self.guard():
-            # The core does not even try to connect, and our own old rules are on. A restart
-            # would only lose the cached node address. Say what to change instead.
-            self.outage.update(cause='guard', action='rules')
+            # The core does not even try to connect, and our own old rules are on. They are only
+            # suspected. A restart would lose the cached node address, so say what to look at.
+            self.outage['action'] = 'rules'
             self.next_try = now + COOLDOWN
             return
-        if cause == 'dns' and self.flush() and self.probe() == 'ok':
-            self.outage['action'] = 'flush'
-            return  # The next reading confirms it.
         sent = self.reload(pid, own)
         if sent == 'toggle':
             self._close(now, 'user')
-            self.armed, self.state, self.cause = False, 'paused', None
-            self.bad, self.bad_since, self.seen = 0, None, 0
+            self._again()
+            self.armed, self.state, self.cause, self.seen = False, 'paused', None, 0
         elif sent in ('requested', 'hidden', 'owner', 'unsupported', 'unavailable'):
-            self.outage['action'] = 'reload' if sent == 'requested' else 'manual'
+            # A sent click is not yet a restart. _restarted() looks for the proof.
+            self._did(now, *(('reload', None) if sent == 'requested' else ('manual', False)))
+            if sent == 'requested':
+                self.asked = now, row.reason in ('core', 'tunnel'), row if row.reason == 'ready' else self.previous
             self.next_try = now + min(3600, COOLDOWN * 2 ** min(self.tries, 4))
             self.tries += 1
 
+    def _did(self, now, action, done):
+        """One more step: seconds since the start, what, and whether it was seen to happen."""
+        self.outage['action'] = action
+        self.outage['steps'] = [*self.outage['steps'], [int(now - self.began), action, done]][-50:]
+
+    def _restarted(self, row):
+        if not self.asked or not self.outage or self.valid - self.asked[0] > 60:
+            self.asked = None  # Whatever happens later was not this click.
+            return
+        _, down, before = self.asked
+        fresh = row.reason == 'ready' and before is not None and (row.key != before.key or row.sent < before.sent)
+        if fresh or down != (row.reason in ('core', 'tunnel')):
+            self.asked = None
+            steps = [list(s) for s in self.outage['steps']]
+            next(s for s in reversed(steps) if s[1] == 'reload')[2] = True
+            self.outage['steps'] = steps
+
     def _close(self, now, result):
+        """End the outage. Without a given result, healthy again: say honestly after what."""
         if self.outage:
-            if result != 'unknown' and self.bad_since is not None:
-                self.outage['seconds'] = int(now - self.bad_since)
-            self.outage['result'] = result
+            seconds, steps = int(now - self.began), self.outage['steps']
+            if result is None:
+                result = 'self'
+                if steps:
+                    at, action, _ = steps[-1]
+                    result = 'recovered' if action in ('flush', 'reload') and seconds - at <= CREDIT else 'unclear'
+            self.outage.update(seconds=seconds, result=result)
             self.journal(self.outage)
             self.outage = None
 
@@ -266,9 +333,23 @@ class Files:
                 Path(temporary).unlink(missing_ok=True)
             return False
 
+    def rows(self):
+        """Every well-formed entry, oldest first. One damaged entry must not hide or stop the rest."""
+        good = []
+        for r in self.read('history.json', []):
+            if (isinstance(r, dict) and r.get('cause') in (*CAUSES, GAP_ROW) and r.get('action') in ACTIONS
+                    and r.get('result') in RESULTS and type(r.get('start')) is int and type(r.get('seconds')) is int):
+                steps = r.get('steps')
+                fine = isinstance(steps, list) and all(
+                    isinstance(x, list) and len(x) == 3 and type(x[0]) is int and x[1] in ACTIONS
+                    and x[2] in (True, False, None) for x in steps)
+                good.append({**{k: r[k] for k in ('start', 'cause', 'action', 'seconds', 'result')},
+                             'steps': steps if fine else []})
+        return good
+
     def journal(self, outage):
-        rows = self.read('history.json', [])
-        if rows and rows[-1]['start'] == outage['start']:
+        rows = self.rows()
+        if rows and rows[-1]['start'] == outage['start'] and GAP_ROW not in (rows[-1]['cause'], outage['cause']):
             rows.pop()
         self.write('history.json', (rows + [dict(outage)])[-200:])
 
@@ -277,7 +358,7 @@ def run(files, stop):
     mode = files.read('settings.json', {}).get('mode')
     if mode not in MODES:
         return 1
-    for row in files.read('history.json', [])[-1:]:
+    for row in files.rows()[-1:]:
         if row['result'] == 'ongoing':  # Interrupted by a restart.
             files.journal({**row, 'result': 'unknown'})
     recovery = Recovery(mode, probe=net_probe.probe, guard=_rules_on, journal=files.journal,
@@ -297,11 +378,16 @@ def run(files, stop):
                 recovery.step(*item)
             except Exception:
                 pass  # One failed step must not end the watch. The next reading starts over.
-            recovery.last = done = time.monotonic()
+            done = time.monotonic()
+            if recovery.valid == item[0]:
+                recovery.valid = done  # A step of our own that took long is not a silence.
         now = time.monotonic()
+        recovery.idle(now)
         current = recovery.state, recovery.cause
         if current != shown or now - written >= 20:
-            if files.write('state.json', dict(state=current[0], cause=current[1], time=int(time.time()))):
+            # time: this program is alive. seen: the last time it really learned something.
+            seen = None if recovery.valid is None else int(time.time() - (now - recovery.valid))
+            if files.write('state.json', dict(state=current[0], cause=current[1], time=int(time.time()), seen=seen)):
                 shown, written = current, now
         if (files.folder / 'stop').exists():
             stop.set()
@@ -313,21 +399,26 @@ def status(files=None):
     files = files or Files(home())
     mode = files.read('settings.json', {}).get('mode')
     if mode not in MODES:
-        return dict(mode='off', state='off', cause=None)
+        return dict(mode='off', state='off', cause=None, seen=None)
     now = files.read('state.json', {})
     fresh = type(now.get('time')) is int and -5 <= time.time() - now['time'] < 90
     state, cause = now.get('state'), now.get('cause')
+    seen = now.get('seen') if type(now.get('seen')) is int else None
     if not fresh or state not in STATES:
-        return dict(mode=mode, state='stopped', cause=None)
-    return dict(mode=mode, state=state, cause=cause if cause in CAUSES else None)
+        return dict(mode=mode, state='stopped', cause=None, seen=seen)
+    return dict(mode=mode, state=state, cause=cause if cause in CAUSES else None, seen=seen)
 
 
 def history(files=None):
-    """Newest first: start (Unix time), cause, action, seconds, result. Nothing else is stored."""
-    rows = (files or Files(home())).read('history.json', [])
-    return [r for r in reversed(rows) if isinstance(r, dict) and r.get('cause') in CAUSES
-            and r.get('action') in ACTIONS and r.get('result') in RESULTS
-            and type(r.get('start')) is int and type(r.get('seconds')) is int]
+    """Outages, newest first: start (Unix time), cause, action (the last one), seconds, result and
+    steps, each [seconds after the start, action, True if it was seen to happen, None if unproven]."""
+    return [r for r in reversed((files or Files(home())).rows()) if r['cause'] != GAP_ROW]
+
+
+def gaps(files=None):
+    """Times without readings, newest first. Not known to be healthy, and not counted as outages."""
+    return [dict(start=r['start'], seconds=r['seconds'])
+            for r in reversed((files or Files(home())).rows()) if r['cause'] == GAP_ROW]
 
 
 TASK = 'ClaudeHavenRecovery'
@@ -337,7 +428,8 @@ _ASK = {
     'recover': '开启自动恢复？\n\n以后登录电脑就在后台看着网络。确认断流后，先清域名缓存，'
                '还不行就点 v2rayN 自己的「重启服务」，每次至少隔 5 分钟。重启会让网络断几秒。\n\n'
                '它不换节点，不改分流，不关断网保护，也不会让流量直连。'
-               '有程序在联网时，最多每分钟访问一次 example.com 确认网络是通的。',
+               '有程序在联网时，最多每分钟访问一次 example.com 确认网络是通的。'
+               '刚出现异常或刚处理过的一分钟里，每 10 秒访问一次。',
     'watch': '开启断流记录？\n\n以后登录电脑就在后台看着网络，只记下断流的时间和原因，不做任何操作。'
              '有程序在联网时，最多每分钟访问一次 example.com 确认网络是通的。',
 }
@@ -353,33 +445,54 @@ def enable(exe, mode):
     """Switch on, or change the mode of, the login task. The caller has already asked the user."""
     if mode not in MODES:
         raise ValueError
-    disable(exe, keep_history=True)
-    _task(exe, 'absent')
-    folder = home()
-    folder.mkdir(exist_ok=True)
+    files = Files(home())
+    old = files.read('settings.json', {})
+    files.folder.mkdir(exist_ok=True)
     try:
-        if not Files(folder).write('settings.json', {'mode': mode}):
-            raise OSError
-        _task(exe, 'register')
-        _task(exe, 'run')
+        _stop(exe)
+        _start(exe, files, {'mode': mode})
     except BaseException:
-        disable(exe, keep_history=True)
+        # Back to what worked. If even that fails, the old choice stays on record and
+        # status() says that nothing is running.
+        try:
+            if old.get('mode') in MODES:
+                files.write('settings.json', old)
+                _stop(exe)
+                _start(exe, files, old)
+            else:
+                disable(exe, keep_history=True)
+        except Exception:
+            pass
         raise
+
+
+def _start(exe, files, chosen):
+    _task(exe, 'absent')
+    if not files.write('settings.json', chosen):
+        raise OSError
+    _task(exe, 'register')
+    _task(exe, 'run')
+
+
+def _stop(exe):
+    """End and remove the task. The settings and the history stay."""
+    from config_snapshot import check_ancestors
+    folder = home()
+    check_ancestors(folder)
+    (folder / 'stop').write_bytes(b'stop')
+    _task(exe, 'remove')
+    for left in (folder / 'state.json', folder / 'stop', *folder.glob('.*')):
+        left.unlink(missing_ok=True)
 
 
 def disable(exe, keep_history=False):
     """Stop the task and remove everything it owns."""
-    from config_snapshot import check_ancestors
     folder = home()
     if not os.path.lexists(folder):
         return
-    check_ancestors(folder)
-    (folder / 'stop').write_bytes(b'stop')
-    _task(exe, 'remove')
-    for name in ('settings.json', 'state.json', 'stop', *(() if keep_history else ('history.json',))):
+    _stop(exe)
+    for name in ('settings.json', *(() if keep_history else ('history.json',))):
         (folder / name).unlink(missing_ok=True)
-    for left in folder.glob('.*'):
-        left.unlink()
     if not any(folder.iterdir()):
         folder.rmdir()
 
@@ -398,6 +511,10 @@ def main(command):
     try:
         enable(exe, mode) if mode else disable(exe)
     except Exception:
-        machine_runtime._box('没有完成，网络设置没有变动。请重试一次。', 0x30)
+        now = status()
+        machine_runtime._box('没有完成，网络设置没有变动。' + (
+            '自动恢复现在没有开启。' if now['mode'] == 'off' else
+            '原来的设置还在，但后台没有在运行。' if now['state'] == 'stopped' else '原来的设置还在继续运行。')
+            + '请重试一次。', 0x30)
         return 1
     return 0

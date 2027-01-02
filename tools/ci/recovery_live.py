@@ -67,6 +67,23 @@ def last(result=None):
     return rows and (result is None or rows[0]['result'] == result) and rows[0]
 
 
+def ordinary_use(seconds):
+    """Real pages must load, and the watcher must really have been reading, or quiet proves nothing."""
+    begin, loaded, seen = time.monotonic(), [], [time.time()]
+    while time.monotonic() - begin < seconds:
+        loaded.append(subprocess.run(['curl.exe', '--noproxy', '*', '-sf', '-m', '15', '-o', 'NUL',
+                                      'https://www.iana.org/'], timeout=20).returncode == 0)
+        seen.append(nr.status(FILES)['seen'] or 0)
+        time.sleep(4)
+    now = time.time()
+    seen = sorted({*(s for s in seen if s >= seen[0] - 30), now})
+    hole = max(b - a for a, b in zip(seen, seen[1:]))
+    # One page may fail on a shared runner. More than a tenth is not ordinary use.
+    assert len(loaded) >= seconds / 25 and sum(loaded) >= .9 * len(loaded), ('pages', loaded)
+    assert hole < 45, ('no readings for', hole)
+    return f'{sum(loaded)} of {len(loaded)} pages loaded, readings at most {hole:.0f} s apart'
+
+
 def main():
     if os.getenv('GITHUB_ACTIONS') != 'true' or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted':
         raise SystemExit('Hosted Windows runner required')
@@ -132,9 +149,7 @@ def main():
         begin = time.monotonic()
         used = "(Get-Process powershell | Measure-Object CPU -Sum).Sum"
         cpu = float(ps(used) or 0)
-        while time.monotonic() - begin < 120:  # Ordinary use must not trigger anything.
-            subprocess.run(['curl.exe', '--noproxy', '*', '-s', '-m', '15', '-o', 'NUL', 'https://www.iana.org/'], timeout=20)
-            time.sleep(4)
+        print('ordinary use:', ordinary_use(120), flush=True)
         print(f'reader used {float(ps(used) or 0) - cpu:.1f} s of processor time in {time.monotonic() - begin:.0f} s', flush=True)
         assert not nr.history(FILES) and nr.status(FILES)['state'] == 'ok'
         print('PASS two minutes of ordinary traffic, no false alarm', flush=True)
