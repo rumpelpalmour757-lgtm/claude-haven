@@ -491,14 +491,14 @@ class BothProtectionsTests(unittest.TestCase):
 
 class OfflineCheckTests(unittest.TestCase):
     """With the online check off, nothing leaves the computer: no name, no website, no trial connection."""
-    def look(self, online, kind='tunnel', guard='absent'):
+    def look(self, online, kind='tunnel', guard='absent', newer=None):
         check = core.exit_check
         with patch.object(check, '_ask', return_value='answered') as ask, patch.object(check, '_refused', return_value=True) as tried, \
                 patch.object(check, 'path', side_effect=lambda address: 'none' if ':' in address else kind), \
                 patch.object(check, '_servers', return_value=['192.0.2.1', '192.0.2.2']), \
                 patch.object(check.link, 'observe_tunnel', return_value=kind == 'tunnel'), patch.object(core, 'MAC', False), \
                 patch.object(core, 'site', return_value='ok') as site, patch.object(core, 'guard_state', return_value=guard), \
-                patch.object(core, 'strong', return_value=None), patch.object(core, 'running_client', return_value=None), \
+                patch.object(core, 'strong', return_value=newer), patch.object(core, 'running_client', return_value=None), \
                 patch.object(core.machine_setup, 'local_port', return_value=None):
             result, beat = core.check(online), core.pulse(online)
         return result, beat, (ask.call_count, tried.call_count, site.call_count)
@@ -517,6 +517,12 @@ class OfflineCheckTests(unittest.TestCase):
     def test_off_reads_the_rules_instead_of_trying_them(self):
         self.assertEqual(self.look(False, 'direct', 'on')[0]['tiles']['address']['value'], '没有漏出')
         self.assertEqual(self.look(False, 'direct', 'absent')[0]['tiles']['address']['value'], '会露出来')
+
+    def test_the_page_shows_the_background_protection_and_its_reason(self):
+        for leak, why, expected in (('strict', '', ('ok', '开着', '')), ('strict', 'x', ('warn', '开着', 'x')), ('off', 'x', ('warn', '还没生效', 'x')),
+                                    (None, 'x', ('unknown', '待核实', 'x'))):
+            tile = self.look(True, newer={'leak': leak, 'protect': 'strict', 'why': why})[0]['tiles']['guard']
+            self.assertEqual((tile['state'], tile['value'], tile['note']), expected)
 
     def test_a_silent_proxy_is_not_back_because_nobody_asks_any_more(self):
         with TemporaryDirectory() as folder:

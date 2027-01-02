@@ -386,7 +386,9 @@ def check(online):
         result = site(port if mode == "system" else None) if online and mode != "none" else None
         shown = tiles(seen, port, names.result() if names else "off", guard)
         if newer and newer["why"] and guard in ("on", "waiting", None):
-            shown["guard"].update(state="warn", note=newer["why"])
+            shown["guard"]["note"] = newer["why"]
+            if guard == "on":
+                shown["guard"]["state"] = "warn"  # In force, but it could not be renewed or checked.
         return {"at": int(time.time()), **picture(seen, port, result, client=client.result()), "tiles": shown,
                 "newer": newer is not None}
 
