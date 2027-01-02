@@ -10,10 +10,12 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import queue
 import secrets
 import stat
 import subprocess
 import sys
+import threading
 import time
 
 SOURCE = Path(__file__).resolve().parent
@@ -83,6 +85,16 @@ def read_approval(pipe):
         return False
 
 
+def _answer(check, seconds=90):
+    # macOS has stopped answering. Leave, and launchd (KeepAlive) starts a fresh pair.
+    answers = queue.Queue()
+    threading.Thread(target=lambda: answers.put(check()), daemon=True).start()
+    try:
+        return answers.get(timeout=seconds)
+    except queue.Empty:
+        raise OSError("the system query does not return") from None
+
+
 def _mac_parent():
     import pwd
     if os.geteuid() != 0:
@@ -102,7 +114,7 @@ def _mac_parent():
         check = NetworkApproval()
         while process.poll() is None:
             started = time.monotonic()
-            pipe.write(f"{int(check())} {started}\n".encode("ascii"))
+            pipe.write(f"{int(_answer(check))} {started}\n".encode("ascii"))
             pipe.flush()
             time.sleep(4)
     raise OSError("listener exited")
@@ -147,7 +159,8 @@ def _listen():
     guard = SessionGuard(key, proxy_port=port, expected_ip=ip, automatic=True)
     if sys.platform == "win32" and _frozen():
         return asyncio.run(_scheduled(folder, guard, check))
-    asyncio.run(supervise(guard, check, delay=0 if sys.platform == "darwin" else 4))
+    mac = sys.platform == "darwin"  # Its parent asks the system. Here there is only one pipe to read.
+    asyncio.run(supervise(guard, check, delay=0 if mac else 4, spare=0 if mac else 5))
 
 
 def mac_job(python, folder):

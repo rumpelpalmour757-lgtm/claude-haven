@@ -31,6 +31,10 @@ jobs:
         if: always() && !cancelled() && runner.os == 'Windows'
         shell: pwsh
         run: ./tools/ci/haven_windows_live.ps1
+      - name: 计划任务以代码 1 退出后会不会自动重启
+        if: always() && !cancelled() && runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/ci/haven_restart_live.ps1
       - name: macOS 专用账户与 PF
         if: always() && !cancelled() && runner.os == 'macOS'
         shell: bash

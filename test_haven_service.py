@@ -10,6 +10,15 @@ from unittest.mock import patch
 import haven_service as service
 
 
+class MacParentTests(unittest.TestCase):
+    def test_silent_system_ends_the_parent_so_launchd_restarts_it(self):
+        release = service.threading.Event()
+        self.addCleanup(release.set)
+        self.assertIs(service._answer(lambda: True, 5), True)
+        with self.assertRaises(OSError):
+            service._answer(lambda: release.wait(30), .1)
+
+
 class Service(unittest.TestCase):
     def test_only_transient_windows_directory_handles_get_retried(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(service.time, "sleep") as pause:

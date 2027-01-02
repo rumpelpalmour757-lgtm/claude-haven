@@ -71,17 +71,6 @@ class SessionGuard(relay.Guard):
         self.automatic = automatic is True
         self.policy_at = self.client_at = None
         self.generation = 0
-        self._wake = asyncio.Event()
-
-    async def _wait_for_check(self, delay):
-        # One waiter owns both timeout and wake-up. In 3.10, wait_for
-        # could consume a simultaneous shutdown and keep the monitor alive.
-        timer = asyncio.get_running_loop().call_later(delay, self._wake.set)
-        try:
-            await self._wake.wait()
-        finally:
-            timer.cancel()
-            self._wake.clear()
 
     def _withdraw(self):
         # An unattended check may still be in flight without a client or
@@ -170,19 +159,24 @@ def _in_background(read):
     return future
 
 
-async def supervise(guard, policy_read, *, delay=4):
+async def supervise(guard, policy_read, *, delay=4, spare=5):
     # Keep native policy checks off the asyncio thread. A stalled OS query
     # must not interrupt good traffic or freeze the expiry clock indefinitely.
     async def check():
+        abandoned = []
         while True:
             started = time.monotonic()
             reading = _in_background(policy_read)
             while not (await asyncio.wait({reading}, timeout=POLICY_SECONDS))[0]:
                 guard.attest(False)
-                # Windows or macOS is not answering at all. End the service, so that the system
-                # starts a fresh one (RestartOnFailure, KeepAlive). Until then nothing is forwarded.
-                if time.monotonic() - started > STUCK_SECONDS:
-                    raise OSError("the system query does not return")
+                # Windows is not answering at all. Ask again in a fresh thread and ignore this one.
+                # Never end the service: nothing may start it again before the next restart. Nothing
+                # is forwarded until an answer arrives, and the number of stuck threads is limited.
+                abandoned = [old for old in abandoned if not old.done()]
+                if time.monotonic() - started > STUCK_SECONDS and len(abandoned) < spare:
+                    abandoned.append(reading)
+                    started = time.monotonic()
+                    reading = _in_background(policy_read)
             try:
                 ok = reading.result()
             except Exception:
