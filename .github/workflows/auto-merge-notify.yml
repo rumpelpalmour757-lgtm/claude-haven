@@ -1,0 +1,20 @@
+# 草稿转正式、去掉标签或审阅结果变化时，叫 auto-merge.yml 再核对一遍。没有任何权限，也不检出代码。
+name: 自动合并通知
+on:
+  pull_request:
+    branches: [main]
+    types: [ready_for_review, unlabeled]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+jobs:
+  notify:
+    # auto_merge.py 按这个名字把它从检查结果里排除，改名要一起改。
+    name: 通知自动合并复查
+    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo '请核对合并条件'

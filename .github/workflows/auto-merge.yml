@@ -1,0 +1,54 @@
+# 检查全过的修改自动合进 main。条件和不合的情况见 .github/auto_merge.py 开头。
+#
+# 全部关掉：Settings → Secrets and variables → Actions → Variables，新建 AUTO_MERGE，值填 off。
+#   变量不存在或值是 on 时开启，填别的都算关。
+# 只关一个 PR：加 no-automerge 标签，或改回草稿。
+name: 自动合并
+on:
+  # 列出所有会在 PR 上跑的工作流，哪个最后跑完都会触发一次核对。漏写只会晚合，不会误合。
+  workflow_run:
+    workflows:
+      - 测试
+      - 路由导出实跑
+      - 桌面应用构建与离线验收
+      - 出口检查实跑
+      - 专用账户隔离实测
+      - 浏览器 WebRTC 检查实跑
+      - Windows 真机防火墙实跑
+      - Windows 本地工作台验收
+      - 自动合并通知
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+  checks: read
+  statuses: read
+
+# 同一时间只有一次运行在做决定。排队的运行被新的顶掉也不漏，因为每次都核对全部 PR。
+concurrency:
+  group: auto-merge
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    if: >-
+      (vars.AUTO_MERGE == '' || vars.AUTO_MERGE == 'on') && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch != 'main' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 只取 main 上的规则。PR 的代码、缓存和产物都不参与。
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: 核对所有开着的 PR，合并一个条件全部满足的
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B .github/auto_merge.py
