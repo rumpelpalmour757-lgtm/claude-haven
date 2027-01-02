@@ -302,6 +302,67 @@ class GuardStabilityTests(unittest.IsolatedAsyncioTestCase):
                 session.cancel()
                 await asyncio.gather(session, return_exceptions=True)
 
+    async def test_full_house_only_gives_up_tunnels_that_are_silent_after_an_answer(self):
+        self.assertTrue(await self.guard.refresh())
+        def task():
+            return Mock(spec=["cancel", "add_done_callback"])
+        idle, older, waiting, busy = (task() for _ in range(4))
+        self.now = 1000
+        self.guard._checked = self.now, self.now
+        self.guard._quiet = {idle: (self.now - guard.SPARE_IDLE, False), older: (self.now - 300, False),
+                             waiting: (self.now - 800, True), busy: (self.now - 59, False)}
+        self.guard._sessions = set(self.guard._quiet)
+        self.assertTrue(self.guard._make_room())
+        self.assertEqual(self.guard._sessions, {waiting, busy})
+        for gone in (idle, older):
+            gone.cancel.assert_called_once_with()
+        self.assertFalse(self.guard._make_room())
+        waiting.cancel.assert_not_called()
+        busy.cancel.assert_not_called()
+
+    async def test_thousands_of_abandoned_tunnels_never_fill_the_guard(self):
+        # Clients that connect, get an answer and then just sit there, far beyond the capacity.
+        async def accept(reader, writer):
+            try:
+                await reader.readuntil(b"\r\n\r\n")
+                writer.write(b"HTTP/1.1 200 OK\r\n\r\n")
+                while data := await reader.read(65536):
+                    writer.write(data)
+                    await writer.drain()
+            except (OSError, asyncio.IncompleteReadError):
+                pass
+            finally:
+                writer.close()
+
+        server = await asyncio.start_server(accept, guard.LOOPBACK, 0)
+        port = server.sockets[0].getsockname()[1]
+        kept = []
+        with patch.object(guard, "MAX_TUNNELS", 16):
+            async with server, guard.Guard(proxy_port=port, expected_ip=EXPECTED, listen_port=0) as service:
+                async def ask():
+                    remote, local = await asyncio.open_connection(guard.LOOPBACK, service.port)
+                    kept.append(local)
+                    local.write(CONNECT)
+                    status = await asyncio.wait_for(remote.readuntil(b"\r\n\r\n"), 3)
+                    self.assertIn(b" 200 ", status, f"request {len(kept)}")
+                    local.write(b"hello")
+                    self.assertEqual(await asyncio.wait_for(remote.readexactly(5), 3), b"hello")
+                    return remote, local
+
+                # One of them is in the middle of a long answer and must survive all of it.
+                busy, writer_ = await ask()
+                for i in range(600):
+                    self.now += 10
+                    service._checked = self.now, self.now
+                    writer_.write(b"x")
+                    self.assertEqual(await asyncio.wait_for(busy.readexactly(1), 3), b"x")
+                    await ask()
+                    self.assertLessEqual(len(service._sessions), 17)
+                self.assertLessEqual(len(service._quiet), 17)
+            self.assertEqual((service._sessions, service._quiet, service._dropped), (set(), {}, set()))
+        for local in kept:
+            local.close()
+
     async def test_real_tcp_write_eof_propagates_and_tail_arrives_intact(self):
         async def accept(reader, writer):
             try:

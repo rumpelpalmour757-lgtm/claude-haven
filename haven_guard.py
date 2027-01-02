@@ -29,6 +29,10 @@ TIMEOUT = 6
 MAX_HEADER = 16384
 MAX_TUNNELS = 128
 HALF_CLOSE_IDLE = 60
+# Only when every place is taken: how long a tunnel must have been silent to give up its place, after
+# an answer has arrived, and while the client is still waiting for one (a long quiet reply).
+SPARE_IDLE = 60
+SPARE_WAITING = 900
 DOMAINS = frozenset(item.split(":", 1)[1] for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("domain:"))
 _PROBE_SLOT = threading.Lock()
 
@@ -124,7 +128,7 @@ async def _reply(writer, status):
 
 
 class Guard:
-    control_slots = 0
+    control_slots = 1  # So that a request at full capacity is read and can take a silent tunnel's place.
 
     def __init__(self, *, proxy_port, expected_ip, listen_port=DEFAULT_PORT, notify=None):
         self.proxy_port = _port(proxy_port)
@@ -137,6 +141,8 @@ class Guard:
         self._checked = None
         self._lock = asyncio.Lock()
         self._sessions = set()
+        self._quiet = {}  # session: (time of its last data, whether the client spoke last)
+        self._dropped = set()
         self._background = []
         self._closing = False
 
@@ -253,8 +259,20 @@ class Guard:
         self._block("保护入口已停止。")
         for task in self._background:
             task.cancel()
-        await asyncio.gather(*self._background, *self._sessions, return_exceptions=True)
+        await asyncio.gather(*self._background, *self._sessions, *self._dropped, return_exceptions=True)
         await self._server.wait_closed()
+
+    def _make_room(self):
+        """End a few tunnels that have been silent the longest. False if all of them are in use."""
+        now = time.monotonic()
+        silent = sorted((since, id(task), task) for task, (since, waiting) in self._quiet.items()
+                        if task in self._sessions and now - since >= (SPARE_WAITING if waiting else SPARE_IDLE))
+        for *_, task in silent[:8]:
+            self._sessions.discard(task)
+            self._dropped.add(task)
+            task.add_done_callback(self._dropped.discard)
+            task.cancel()
+        return bool(silent)
 
     async def _pipe(self, reader, writer, on_progress=None):
         while data := await reader.read(65536):
@@ -271,14 +289,17 @@ class Guard:
 
     async def _relay(self, local, upstream, remote, client):
         last_progress = None
+        session = asyncio.current_task()
 
-        def progress():
+        def progress(waiting):
             nonlocal last_progress
+            self._quiet[session] = time.monotonic(), waiting
             if last_progress is not None:
                 last_progress = time.monotonic()
 
-        sending = asyncio.create_task(self._pipe(local, upstream, progress))
-        receiving = asyncio.create_task(self._pipe(remote, client, progress))
+        progress(False)
+        sending = asyncio.create_task(self._pipe(local, upstream, lambda: progress(True)))
+        receiving = asyncio.create_task(self._pipe(remote, client, lambda: progress(False)))
         pumps = (sending, receiving)
         try:
             done, pending = await asyncio.wait(pumps, return_when=asyncio.FIRST_COMPLETED)
@@ -298,6 +319,7 @@ class Guard:
                     break
                 _, pending = await asyncio.wait(pending, timeout=remaining)
         finally:
+            self._quiet.pop(session, None)
             for pump in pumps:
                 pump.cancel()
             await asyncio.gather(*pumps, return_exceptions=True)
@@ -316,7 +338,7 @@ class Guard:
             header = await _header(local)
             if await self._control(header, client):
                 return
-            if control_only:
+            if control_only and not self._make_room():
                 await _reply(client, b"503 Service Unavailable")
                 return
             host = _destination(header)
