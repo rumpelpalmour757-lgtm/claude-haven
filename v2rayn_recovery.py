@@ -55,11 +55,21 @@ function Request-Reload {
         if ($item.Current.ProcessId -ne $expected -or -not $item.Current.IsEnabled) { return $null }
         return $item
     }
-    $menu = Find-Exact 'menuReload'
+    function Wait-Exact([string]$key) {
+        # A window that was just drawn or just shown again lists its controls a moment later. One
+        # early look would read as an unknown version, or as a tunnel that the user switched off.
+        for ($n = 0; $n -lt 10; $n++) {
+            if ($n) { Start-Sleep -Milliseconds 300 }
+            $item = Find-Exact $key
+            if ($null -ne $item) { return $item }
+        }
+        return $null
+    }
+    $menu = Wait-Exact 'menuReload'
     if ($null -eq $menu -or $menu.Current.ControlType -ne [Windows.Automation.ControlType]::MenuItem) { return 'unsupported' }
     $invoke = $menu.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
     if ($automatic) {
-        $toggle = Find-Exact 'togEnableTun'
+        $toggle = Wait-Exact 'togEnableTun'
         if ($null -eq $toggle) { return 'toggle' }
         $pattern = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
         if ($pattern.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) { return 'toggle' }
