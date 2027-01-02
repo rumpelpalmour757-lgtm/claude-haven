@@ -226,17 +226,41 @@ def first_run():
     print('PASS Claude Code installed from the official source:', version.strip(), flush=True)
 
 
+def guards():
+    """Both guards with the names and marks of the real ones, but blocking only an address nobody uses."""
+    names = ['IPv4OtherAddresses', 'IPv6', 'UpstreamOtherTransport', 'UpstreamOtherPorts'] + [
+        'ExceptionProto' + n for n in ('ICMPv4', 'IGMP', 'IPv4Encap', 'IPv6Encap', 'GRE', 'ESP', 'AH', 'SCTP')]
+    powershell("$rule = @{ Direction = 'Outbound'; Action = 'Block'; RemoteAddress = '203.0.113.77' }\n"
+               f"foreach ($name in '{"','".join(names)}') {{ New-NetFirewallRule @rule -Name \"CPPEK-KillSwitch-v1-$name\" "
+               "-DisplayName $name -Group 'CPPEK-KillSwitch-v1' "
+               "-Description 'Cross-platform privacy environment kit: managed uplink guard v1' | Out-Null }\n"
+               "New-NetFirewallRule @rule -Name HavenNamesRule -DisplayName HavenNamesRule -Group 'CPPEK-LanDnsGuard-v1' | Out-Null")
+
+
+def enabled():
+    """(kill switch rules that are on, all of them, the router DNS rule)"""
+    rows = json.loads(powershell("ConvertTo-Json @(Get-NetFirewallRule -Group 'CPPEK-KillSwitch-v1' | "
+                                 "ForEach-Object { [string]$_.Enabled })"))
+    return rows.count('True'), len(rows), powershell('[string](Get-NetFirewallRule -Name HavenNamesRule).Enabled')
+
+
 def pages():
     settings = LOCAL / 'v2rayN/guiConfigs'
     settings.mkdir(parents=True)
     (settings / 'guiNConfig.json').write_text('{"made": "for this test"}')
-    # A rule of the kill switch's own group that blocks only an address nobody uses.
-    powershell("New-NetFirewallRule -Name HavenTourRule -DisplayName HavenTourRule -Group 'CPPEK-KillSwitch-v1' "
-               "-Direction Outbound -Action Block -RemoteAddress 203.0.113.77 | Out-Null")
+    guards()
     try:
         seen = tour('pages')
         assert seen['guard'] == ['开着', '已暂停'], seen
-        assert powershell("[string](Get-NetFirewallRule -Name HavenTourRule).Enabled") == 'False'
+        assert '已经解除' in seen['release'] and '局域网 DNS 防护是另一项' in seen['release'], seen
+        assert enabled() == (0, 12, 'True'), enabled()
+        text = tour('resume')['toast']
+        assert text == '断线保护已恢复。' and enabled() == (12, 12, 'True'), (text, enabled())
+        powershell("Get-NetFirewallRule -Group 'CPPEK-KillSwitch-v1' | Disable-NetFirewallRule; "
+                   "Remove-NetFirewallRule -Name 'CPPEK-KillSwitch-v1-IPv6'")
+        text = tour('resume')['toast']
+        assert '没有恢复成功' in text and enabled() == (0, 11, 'True'), (text, enabled())
+        print('PASS each protection switch changes only its own rules, and a failure is not called success', flush=True)
         assert startup() == f'"{EXE}" --boot-check', startup()
         assert seen['title'] and '正在' not in seen['title'], seen
         assert '备好了' in seen['backup'] or '已经备份' in seen['backup'], seen
@@ -245,7 +269,7 @@ def pages():
         text = tour('restore')['toast']
         assert '已经还原' in text and 'for this test' in (settings / 'guiNConfig.json').read_text(), text
     finally:
-        powershell('Remove-NetFirewallRule -Name HavenTourRule')
+        powershell("Get-NetFirewallRule -Group 'CPPEK-*' | Remove-NetFirewallRule")
     subprocess.run([EXE, '--boot-check'], check=True, timeout=120)
     print('PASS every page, protection release, startup entry, backup and restore', flush=True)
 

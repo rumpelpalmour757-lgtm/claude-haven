@@ -70,9 +70,10 @@ if (name === 'install') {
     await until(`me.startup === true`, 15);
     await press('[data-act=release]');
     await agree();
-    await until(`!!document.querySelector('#toast').textContent`, 60);
+    await until(`!!document.querySelector('#toast').textContent`, 120);
     await pause(500);
     await until(idle, 90);
+    answer.release = await text('#toast');
     answer.guard.push(await read(`seen.tiles.guard.value`));
     await picture('guard-released');
     await page('backup');
@@ -92,6 +93,15 @@ if (name === 'install') {
     await picture('phone-iphone');
     await page('more');
     await picture('settings');
+  } else if (name === 'resume') {
+    await page('guard');
+    await press('[data-act=killswitch]');
+    await agree();
+    await until(`document.querySelector('#toast').textContent.includes('断线保护')`, 120);
+    answer.toast = await text('#toast');
+    await pause(500);
+    await until(idle, 90);
+    await picture(answer.toast.includes('没有') ? 'guard-not-resumed' : 'guard-resumed');
   } else if (name === 'restore') {
     await page('backup');
     await until(`document.querySelectorAll('.ls [data-act=restore]').length > 0`, 30);

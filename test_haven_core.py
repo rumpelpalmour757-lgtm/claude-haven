@@ -284,6 +284,49 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(re.findall(r'\d+\.\d+\.\d+|[A-Za-z]:\\|/home|/tmp', text), [])
 
 
+class GuardTests(unittest.TestCase):
+    """The switch for one protection changes that one, and says it worked only when the firewall shows it."""
+    def press(self, on, code, state, names=False):
+        with patch.object(core, 'WINDOWS', True), patch.object(core, 'elevated', return_value=code) as call, \
+                patch.object(core, 'guard_state', return_value=state), patch.object(core, '_names_guard', return_value=names):
+            return core.set_guard(on)['text'], call.call_args.args[0]
+
+    def test_only_its_own_rules(self):
+        for on, action in ((True, 'Resume'), (False, 'Suspend')):
+            _, command = self.press(on, 0, 'on' if on else 'paused')
+            self.assertEqual(Path(command[3]).name, 'Manage-WindowsKillSwitch.ps1')
+            self.assertEqual(command[-2:], ['-Action', action])
+            self.assertNotIn('CPPEK', ' '.join(command))
+
+    def test_success_needs_the_exit_code_and_the_state(self):
+        for on, good in ((True, {'on'}), (False, {'paused', 'absent'})):
+            for code in (0, 1, 2):
+                for state in ('on', 'paused', 'absent', 'partial', None):
+                    text, _ = self.press(on, code, state)
+                    done = '已恢复' in text or '已经解除' in text
+                    self.assertEqual(done, code == 0 and state in good, (on, code, state, text))
+        self.assertIn('什么都没改', self.press(False, None, 'on')[0])
+
+    def test_the_other_guard_is_named_when_it_stays_on(self):
+        self.assertIn('局域网 DNS 防护是另一项', self.press(False, 0, 'paused', True)[0])
+        self.assertNotIn('DNS', self.press(False, 0, 'paused')[0])
+
+    def test_the_state_is_what_the_tool_reads(self):
+        for answer, expected in (('armed', 'on'), ('suspended', 'paused'), ('not-installed', 'absent'),
+                                 ('partial', 'partial'), ('unverified', None)):
+            out = json.dumps({'GuardState': answer, 'ForeignOrUnexpectedRules': None}).encode()
+            self.assertEqual(self.read(out), expected)
+        self.assertIsNone(self.read(json.dumps({'GuardState': 'armed', 'ForeignOrUnexpectedRules': ['x']}).encode()))
+        self.assertIsNone(self.read(b''))
+        self.assertEqual(core.tiles(seen(), None, 'proxy', 'partial')['guard']['state'], 'warn')
+
+    def read(self, out):
+        with patch.object(core, 'WINDOWS', True), patch.object(core.config_snapshot, '_trusted_windows_system_root', return_value='C'), \
+                patch.object(core.config_snapshot, 'windows_powershell', return_value='p'), \
+                patch.object(core.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, out)):
+            return core.guard_state()
+
+
 class MacTests(unittest.TestCase):
     def test_the_systems_own_adapters_are_not_a_proxy(self):
         plain = ('lo0: flags=8049<UP> mtu 16384\n\tinet 127.0.0.1 netmask 0xff000000\n'

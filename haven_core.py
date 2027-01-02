@@ -337,7 +337,8 @@ def tiles(seen, port, names, guard):
     six = {"tunnel": ("ok", "走代理", ""), "blocked": ("ok", "已经拦住", ""), "none": ("ok", "没有使用", ""),
            "direct": ("bad", "没走代理", "支持 IPv6 的网站能看到真实 IP")}.get(seen["ipv6"], ("unknown", UNSURE, ""))
     switch = {"on": ("ok", "开着", ""), "paused": ("off", "已暂停", ""), "absent": ("off", "没开", ""),
-              "none": ("off", "这个系统没有", "")}.get(guard, ("unknown", UNSURE, ""))
+              "none": ("off", "这个系统没有", ""),
+              "partial": ("warn", "未完全保护", "有规则缺了、没开，或没管到新网卡")}.get(guard, ("unknown", UNSURE, ""))
     return {name: {"state": s, "value": v, "note": n} for name, (s, v, n) in
             {"names": lookup, "address": address, "six": six, "guard": switch}.items()}
 
@@ -511,21 +512,37 @@ def restart_proxy():
     return {"done": True, "text": "v2rayN 正在重启网络核心。"}
 
 
-_GUARD_STATE = r"""
-$rules = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Group -eq 'CPPEK-KillSwitch-v1' })
-if (!$rules.Count) { 'absent' } elseif (@($rules | Where-Object { [string]$_.Enabled -eq 'True' }).Count) { 'on' } else { 'paused' }
-"""
+def _guard_script():
+    """The kill switch's own tool. It touches only its own rules."""
+    script = Path(__file__).with_name("Manage-WindowsKillSwitch.ps1")
+    return Path(sys._MEIPASS) / "collectors" / script.name if getattr(sys, "frozen", False) else script
 
 
 def guard_state():
     if not WINDOWS:
         return "none"
     try:
-        import machine_runtime
-        answer = machine_runtime.ps(_GUARD_STATE).decode("ascii", "replace")
-    except (OSError, ValueError, subprocess.SubprocessError):
+        root = config_snapshot._trusted_windows_system_root()
+        answer = json.loads(subprocess.run(
+            [config_snapshot.windows_powershell(root), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+             "Bypass", "-File", str(_guard_script()), "-Action", "Status"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=60,
+            env={k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}, **HIDDEN).stdout.decode("utf-8-sig"))
+        if answer["ForeignOrUnexpectedRules"]:
+            return None  # Somebody changed a rule of this name. What it does now, nobody checked.
+        return {"armed": "on", "suspended": "paused", "not-installed": "absent", "partial": "partial"}.get(answer["GuardState"])
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         return None
-    return answer if answer in ("absent", "on", "paused") else None
+
+
+def _names_guard():
+    """Is the separate guard for router DNS on? None when it cannot be read."""
+    try:
+        import v2rayn_recovery as recovery
+        answer = recovery._powershell(recovery._GUARD).split()
+        return int(answer[1]) > 0 if answer[0] == "guard" else None
+    except Exception:  # Only an extra sentence depends on it.
+        return None
 
 
 class _Execute(ctypes.Structure):
@@ -559,21 +576,19 @@ def set_guard(on):
     """Pause or resume rules that are already installed. Installing them needs the person's own node."""
     if not WINDOWS:
         return {"state": "none", "text": "这个系统上还没有断线保护。"}
-    if on:
-        script = Path(__file__).with_name("Manage-WindowsKillSwitch.ps1")
-        if getattr(sys, "frozen", False):
-            script = Path(sys._MEIPASS) / "collectors" / script.name
-        code = elevated(["-ExecutionPolicy", "Bypass", "-File", str(script), "-Action", "Resume"])
-    else:
-        import v2rayn_recovery as recovery
-        code = elevated(["-Command", recovery.UNLOCK])
+    code = elevated(["-ExecutionPolicy", "Bypass", "-File", str(_guard_script()), "-Action", "Resume" if on else "Suspend"])
     state = guard_state()
     if code is None:
         text = "没有得到许可，什么都没改。"
-    elif state == ("on" if on else "paused") or not on and state == "absent":
-        text = "断线保护已恢复。" if on else "已经解除。现在代理断开时，电脑会直接上网。"
+    elif code == 0 and state in (("on",) if on else ("paused", "absent")):
+        # Both are needed: the tool said it finished, and the firewall then shows it.
+        text = "断线保护已恢复。" if on else "断线保护已经解除。现在代理断开时，电脑会直接上网。"
     else:
-        text = "没有完成，请再试一次。"
+        now = {"on": "它现在还开着。", "paused": "它现在是暂停的。", "absent": "它现在没有安装。",
+               "partial": "它现在只有一部分在起作用，不能当成有保护。"}.get(state, "它现在开没开，没读出来，待核实。")
+        text = ("断线保护没有恢复成功。" if on else "断线保护没有解除成功。") + now
+    if not on and code is not None and _names_guard():
+        text += "局域网 DNS 防护是另一项，没有动，还开着。网页仍打不开时，它也可能在拦。"
     return {"state": state, "text": text}
 
 
