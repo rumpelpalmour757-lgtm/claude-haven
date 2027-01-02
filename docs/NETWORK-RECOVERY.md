@@ -48,4 +48,4 @@ machine_network.launch('--recovery-watch')  # 只记录，不处理
 machine_network.launch('--recovery-off')    # 关闭。防泄漏也没开时，连任务和记录一起删掉
 ```
 
-`state` 为 `stopped` 表示已经开启，但后台 90 秒没有更新；为 `unknown` 表示后台在运行，但读不到状态。`seen` 是最后一次真正读到状态的时间。安装包卸载时先调用 `network_recovery.remove(exe)`，它会先恢复上网，再删任务和记录。工作台的移除命令在自动恢复或防泄漏没关时会拒绝执行。
+`state` 为 `stopped` 表示已经开启，但后台 90 秒没有更新；为 `unknown` 表示后台在运行，但读不到状态。`seen` 是最后一次真正读到状态的时间。安装包用三个安静的命令，都要管理员权限，返回 0 才算完成：更新前用旧程序执行 `--recovery-pause`（停后台，设置和已生效的保护不变），更新后用新程序执行 `--recovery-resume`，卸载前执行 `--recovery-remove`（先恢复上网，再删任务和记录）。工作台的移除命令在自动恢复或防泄漏没关时会拒绝执行。
