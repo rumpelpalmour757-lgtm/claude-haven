@@ -35,12 +35,12 @@ FILES = (
     ENTRY, 'workbench_actions.py', 'workbench_events.py', 'workbench_guard.py', 'workbench_deploy.py',
     'desktop_home.py', 'desktop_check.py', 'review_window.py', 'guard_window.py',
     'machine_inventory.py', 'machine_network.py', 'machine_runtime.py',
-    'machine_setup.py', 'machine_tunnel.py', 'machine_watch.py',
+    'machine_setup.py', 'machine_tunnel.py', 'machine_watch.py', 'net_probe.py',
     'haven_guard.py', 'haven_service.py', 'haven_session.py', 'haven_start.py',
     'windows_haven.py', 'protected_apps.py', 'taipei_time.py', 'exit_check.py',
     'tun_diagnostics.py', 'tun_tcp.py', 'tun_observe.py', 'v2rayn_watch.py',
     'v2rayn_recovery.py', 'wifi_observation.py', 'network_monitor.py',
-    'live_network.py', 'inspect_unix_network.py', 'config_snapshot.py',
+    'network_recovery.py', 'leak_guard.py', 'live_network.py', 'inspect_unix_network.py', 'config_snapshot.py',
     'build_routing.py', 'routing_review.py', 'routing_validation.py',
     'audit_account_export.py', 'audit_client_boundary.py', 'client_review.py',
     'claude_local_data.py', 'environment_report.py', 'risk_model.py', 'share_report.py',
@@ -447,6 +447,7 @@ def _require_unused(root, metadata):
             _protected(old)
             _stat(old / 'Claude Haven.exe')
             _protected(old / 'Claude Haven.exe')
+    _require(not _present(programs / 'Claude Haven Recovery'), '请先关闭自动恢复和防泄漏，再移除工作台。')
     network = programs / 'Claude Haven Network'
     nonce = 'none'
     if _present(network):

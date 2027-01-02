@@ -27,7 +27,7 @@ function Emit($obj) {
 FAST = COMMON + r"""
 $cores = @('sing-box','sing_box','singbox','xray','v2ray','mihomo','verge-mihomo','clash','hysteria','hysteria2','tuic-client','naive','naiveproxy','juicity')
 $known = $cores + @('v2rayN','clash-verge','tailscaled')
-$targetPattern = '(?i)(?:^|[\s_.-])(?:sing[-_]?box|xray|v2rayn)[0-9]*(?:$|[\s_.-])'
+$targetPattern = '(?i)(?:^|[\s_.-])(?:sing[-_]?box|xray|v2rayn)[0-9]*(?:$|[\s_.-])|^haven-tun$'
 $pattern = '(?i)^meta(?:[-_]tun)?[0-9]*$|(?:^|[\s_.-])(?:u?tun|wintun|tap|ppp|wg|ipsec|wireguard|tailscale|sing[-_]?box|mihomo|clash|xray|v2rayn)[0-9]*(?:$|[\s_.-])'
 $prefix = @{'0.0.0.0/0'='v4';'0.0.0.0/1'='lo4';'128.0.0.0/1'='hi4';'::/0'='v6';'::/1'='lo6';'8000::/1'='hi6';'2000::/3'='g6'}
 function LocalListeners {
@@ -99,17 +99,19 @@ function OwnedCores($data, $session, $scanAt) {
     }
 }
 while ([Console]::In.ReadLine() -eq 'tick') {
-    $d = @{apps=$null;ownedCores=$null;sessionApps=$null;sessionCores=$null;cards=$null;routes=$null;proxy='unknown'}
+    $d = @{cage=$null;apps=$null;ownedCores=$null;sessionApps=$null;sessionCores=$null;cards=$null;routes=$null;proxy='unknown'}
     try {
         $scanAt = [DateTime]::Now
         $session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
         $visible = @(foreach ($p in (Get-Process)) {
+            if ($p.ProcessName -match '^claude[\s_-]?cage|^cage$|^haven[\s_-]?cage') { $d.cage = $true }
             if ($p.ProcessName -notin $known) { continue }
             if ($null -eq $p.SessionId) { throw 'Unknown session' }
             if ($p.SessionId -eq $session) {
                 @{name=$p.ProcessName.ToLowerInvariant();id=[int]$p.Id}
             }
         })
+        if ($null -eq $d.cage) { $d.cage = $false }  # The whole list was read.
         $d.apps = $visible
         $d.sessionApps = @(foreach ($p in $visible) { if ($p.name -eq 'v2rayn') { $p.id } })
         $d.sessionCores = @(foreach ($p in $visible) { if ($p.name -in $cores) { $p.id } })
@@ -133,7 +135,7 @@ while ([Console]::In.ReadLine() -eq 'tick') {
                 $virtual = $type -eq 'other' -and $n.HardwareInterface -eq $false -and
                     $n.Name -match '^vEthernet(?:\s+\(.+\))?(?:\s+#?\d+)?$' -and
                     $n.InterfaceDescription -match '^Hyper-V Virtual Ethernet Adapter(?: #\d+)?$'
-                @{id=$idx;kind=$type;state=[string]$n.Status;target=[bool]$target;virtualUplink=[bool]$virtual}
+                @{id=$idx;kind=$type;state=[string]$n.Status;target=[bool]$target;virtualUplink=[bool]$virtual;own=[bool]($n.Name -eq 'Haven-TUN')}
             }
         })
     } catch { $d.cards=$null }

@@ -1,0 +1,780 @@
+"""Optional background recovery for the whole computer. Off until the user turns it on.
+
+One loop watches the tunnel, asks "can an ordinary program get out?" when something
+looks wrong, and only then takes the smallest step that can help. It never opens a
+direct way out, never touches firewall rules and never changes lines or routing.
+The same loop holds the leak filters of leak_guard.py, if the user switched them on.
+See docs/NETWORK-RECOVERY.md for the states, the history and the commands.
+"""
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import tempfile
+from threading import Event, Thread
+import time
+
+import leak_guard
+import net_probe
+import tun_diagnostics as diag
+import v2rayn_recovery as v2rayn
+
+CAUSES = {
+    'offline': '电脑没连上 Wi-Fi 或网线',
+    'core': '代理内核停了',
+    'tunnel': '虚拟网卡掉了',
+    'route': '流量没有走虚拟网卡',
+    'proxy': '系统代理指向的本机端口没有在工作',
+    'dns': '域名解析不出来',
+    'line': '线路或节点没有回应',
+    'stuck': '虚拟网卡显示在线，但没有数据回来，分不清是线路还是代理内核',
+}
+GAP_ROW = 'gap'  # Kept beside the outages in the same file, never counted as one.
+ACTIONS = {
+    'none': '只记录，没有操作',
+    'flush': '清除了域名缓存',
+    'reload': '请 v2rayN 重启了一次服务',
+    'manual': '没能操作 v2rayN，需要你点一次「重启服务」',
+    'rules': '没有重启。电脑里开着环境包的断网规则，可能是它拦住了代理，要由你来改',
+}
+RESULTS = {
+    'ongoing': '还没恢复',
+    'recovered': '操作后恢复',
+    'self': '自己恢复，期间没有任何操作',
+    'unclear': '恢复了，说不准是不是操作起的作用',
+    'user': '虚拟网卡被关掉，或 v2rayN 退出了',
+    'unknown': '待核实，中途睡眠、中断或读不到状态',
+}
+STATES = {
+    'off': '没有开启', 'stopped': '已开启，但没有在运行', 'waiting': '等待第一次正常',
+    'ok': '正常', 'checking': '发现异常，正在确认', 'down': '已断流', 'paused': '暂停判断',
+    'unknown': '读不到状态，待核实',
+}
+MODES = ('off', 'watch', 'recover')  # Nothing, record only, or also act.
+PROTECT = ('off', 'normal', 'strict', 'gate')  # See leak_guard.
+OFF = {'mode': 'off', 'protect': 'off'}
+LASTING = ('strict', 'closed', 'open')  # Filters that stay without this program.
+HOLDS = {
+    'cage': 'Cage 正在运行，断网保护先不打开，退出 Cage 后自动打开',
+    'proxy': '代理现在连不上，断网保护先不打开，连上后自动打开',
+    'unknown': '没读到 Cage 有没有在运行，断网保护先不打开',
+}
+
+SAMPLE = 10          # Seconds between local readings.
+GAP = 60             # Without a usable reading for longer, nothing is known: sleep, stall, no access.
+CONFIRM = 20         # A fault must last this long, over at least three readings.
+FLOWING = 20_000     # Bytes in one interval. Something works, so there is no hurry to act.
+PROBE_EVERY = 60     # At most one connection test a minute,
+HURRY = 60           # except for this long after a fault appears or a step was taken, if we may act.
+SETTLE = 45          # After the network came back, the client gets this long to reconnect by itself.
+CREDIT = 120         # Healthy this soon after a step counts as recovered by it.
+COOLDOWN = 300       # After one attempt. Doubles up to an hour while attempts keep failing.
+CALM = 1800          # Healthy for this long forgets earlier failed attempts.
+
+
+class Recovery:
+    """Decide from readings. Every effect is passed in, so a test can replay a month."""
+
+    def __init__(self, mode, *, probe, guard, flush, reload, journal, gap=lambda start, seconds: None,
+                 wall=time.time):
+        self.mode, self.probe, self.guard, self.flush = mode, probe, guard, flush
+        self.reload, self.journal, self.gap, self.wall = reload, journal, gap, wall
+        self.state, self.cause = 'waiting', None
+        self.valid = self.previous = self.bad_since = self.healthy_since = self.outage = None
+        self.began = self.offline = self.asked = None
+        self.armed = self.flowing = False
+        self.families = frozenset()
+        self.bad = self.tries = self.seen = 0
+        self.probed = -PROBE_EVERY
+        self.quiet_until = self.hurry_until = self.settled = self.next_try = 0
+
+    def step(self, now, row, families=frozenset(), pid=None, own=False):
+        if row.reason not in ('ready', 'client', 'multiple', 'uplink', 'core', 'tunnel', 'route', 'proxy'):
+            return self.idle(now)
+        silence = 0 if self.valid is None else now - self.valid
+        if silence < 0 or silence > GAP:
+            # Readings from before a sleep prove nothing, and Wi-Fi needs a moment after waking.
+            self.idle(now)
+            self._again()
+            self.previous = self.healthy_since = None
+            self.quiet_until = now + 15
+            if silence > GAP:
+                self.gap(int(self.wall() - silence), int(silence))
+        elif silence > 3 * SAMPLE and not self.outage:
+            self._again()  # Three failures in a row means without a hole between them.
+        self.valid = now
+        self._restarted(row)
+        verdict = self._judge(now, row, families)
+        if verdict == 'ok':
+            self._healthy(now, families)
+        elif verdict:
+            self._fault(now, verdict, row, pid, own)
+
+    def idle(self, now):
+        """Nothing usable was read. After a minute the last state is no longer the current one."""
+        if self.valid is not None and not 0 <= now - self.valid <= GAP:
+            self._close(self.valid, 'unknown')  # Only the part that was really seen is counted.
+            self.state, self.cause = 'unknown', None
+
+    def _again(self):
+        self.bad, self.bad_since, self.offline = 0, None, None
+
+    def _judge(self, now, row, families):
+        """'ok', a cause, or None when this reading proves nothing either way."""
+        if row.reason in ('client', 'multiple'):
+            # The user closed v2rayN or runs another tunnel. Not ours to judge.
+            self._close(now, 'user' if row.reason == 'client' else 'unknown')
+            self.state, self.cause, self.armed, self.seen = 'paused', None, False, 0
+            self._again()
+            return None
+        if row.reason != 'ready':
+            self.flowing = False  # Said about a tunnel that is gone by now.
+            return 'offline' if row.reason == 'uplink' else row.reason
+        old, self.previous = self.previous, row
+        if old is not None and old.key != row.key:
+            self._moved(now)
+        if 'ipv4' in self.families and 'ipv4' not in families:
+            return 'route'  # IPv6 alone is not enough. Losing only IPv6 is not an outage.
+        same = old is not None and old.key == row.key and row.sent >= old.sent and row.received >= old.received
+        self.flowing = same and row.received - old.received >= FLOWING
+        self.seen += 1
+        self.armed = self.armed or self.seen >= 3  # The tunnel is up, so the user wants it to work.
+        worried = bool(self.bad or self.outage)
+        hurry = worried and self.mode == 'recover' and (now < self.hurry_until or self.probed < self.next_try <= now)
+        if now < self.quiet_until or now - self.probed < PROBE_EVERY and not hurry:
+            return 'ok' if self.flowing and not worried else None
+        # Ask only when somebody is sending, or right after the network changed.
+        if not worried and same and row.sent == old.sent:
+            return None
+        result, self.probed = self.probe(), now
+        if result == 'ok':
+            return 'ok'
+        if (row.pending or 0) >= diag.PENDING_MIN:
+            return 'line'
+        return 'dns' if result == 'dns' else 'stuck'
+
+    def _moved(self, now):
+        """Another network, or the same one back. What failed before says nothing about now."""
+        self._again()
+        self.settled = now + SETTLE
+        self.hurry_until = now + SETTLE + HURRY
+
+    def _healthy(self, now, families):
+        self._close(now, None)
+        self._again()
+        self.armed, self.state, self.cause = True, 'ok', None
+        self.families = families or self.families
+        if self.healthy_since is None:
+            self.healthy_since = now
+        elif now - self.healthy_since >= CALM:
+            self.tries = self.next_try = 0
+
+    def _fault(self, now, cause, row, pid, own):
+        if not self.armed:
+            self.state, self.cause = 'waiting', cause
+            return
+        self.healthy_since = None
+        offline = cause == 'offline'
+        if self.offline is not None and offline != self.offline:
+            self._moved(now)
+        self.offline = offline
+        self.bad += 1
+        if self.bad_since is None:
+            self.bad_since = now
+            self.hurry_until = max(self.hurry_until, now + HURRY)
+        lasted = now - self.bad_since
+        sure = self.bad >= 3 and lasted >= CONFIRM
+        if self.outage and self.outage['cause'] == 'offline' and not offline and sure:
+            self._close(self.bad_since, None)  # The network did come back. This is something else.
+        if not self.outage:
+            if not sure:
+                self.state, self.cause = 'checking', cause
+                return
+            self.began = self.bad_since
+            self.outage = dict(start=int(self.wall() - lasted), cause=cause, action='none', seconds=0,
+                               result='ongoing', steps=[])
+        elif not offline and self.outage['cause'] != 'offline' and not self.outage['steps']:
+            self.outage['cause'] = cause
+        self.state, self.cause = 'down', cause if offline else self.outage['cause']
+        self.outage['seconds'] = int(now - self.began)
+        self.journal(self.outage)
+        # A dead line is rarely fixed by a restart, and a restart would cut what still flows.
+        patience = 180 if cause == 'line' or self.flowing else CONFIRM
+        if (self.mode == 'recover' and not offline and sure and lasted >= patience
+                and now >= max(self.next_try, self.settled)):
+            self._act(now, cause, row, pid, own)
+            if self.outage:
+                self.journal(self.outage)
+
+    def _act(self, now, cause, row, pid, own):
+        self.hurry_until = now + HURRY
+        if cause == 'dns':
+            self._did(now, 'flush', self.flush())
+            if self.probe() == 'ok':
+                return  # The next reading confirms it.
+        if cause in ('dns', 'stuck', 'line') and not row.pending and self.guard():
+            # The core does not even try to connect, and our own old rules are on. They are only
+            # suspected. A restart would lose the cached node address, so say what to look at.
+            self.outage['action'] = 'rules'
+            self.next_try = now + COOLDOWN
+            return
+        sent = self.reload(pid, own)
+        if sent == 'toggle':
+            self._close(now, 'user')
+            self._again()
+            self.armed, self.state, self.cause, self.seen = False, 'paused', None, 0
+        elif sent in ('requested', 'hidden', 'owner', 'unsupported', 'unavailable'):
+            # A sent click is not yet a restart. _restarted() looks for the proof.
+            self._did(now, *(('reload', None) if sent == 'requested' else ('manual', False)))
+            if sent == 'requested':
+                self.asked = now, row.reason in ('core', 'tunnel'), row if row.reason == 'ready' else self.previous
+            self.next_try = now + min(3600, COOLDOWN * 2 ** min(self.tries, 4))
+            self.tries += 1
+
+    def _did(self, now, action, done):
+        """One more step: seconds since the start, what, and whether it was seen to happen."""
+        self.outage['action'] = action
+        self.outage['steps'] = [*self.outage['steps'], [int(now - self.began), action, done]][-50:]
+
+    def _restarted(self, row):
+        if not self.asked or not self.outage or self.valid - self.asked[0] > 60:
+            self.asked = None  # Whatever happens later was not this click.
+            return
+        _, down, before = self.asked
+        fresh = row.reason == 'ready' and before is not None and (row.key != before.key or row.sent < before.sent)
+        if fresh or down != (row.reason in ('core', 'tunnel')):
+            self.asked = None
+            steps = [list(s) for s in self.outage['steps']]
+            next(s for s in reversed(steps) if s[1] == 'reload')[2] = True
+            self.outage['steps'] = steps
+
+    def _close(self, now, result):
+        """End the outage. Without a given result, healthy again: say honestly after what."""
+        if self.outage:
+            seconds, steps = int(now - self.began), self.outage['steps']
+            if result is None:
+                result = 'self'
+                if steps:
+                    at, action, _ = steps[-1]
+                    result = 'recovered' if action in ('flush', 'reload') and seconds - at <= CREDIT else 'unclear'
+            self.outage.update(seconds=seconds, result=result)
+            self.journal(self.outage)
+            self.outage = None
+
+
+class Protection:
+    """Keep the chosen leak filters in step with the tunnel and with the cores that may pass.
+
+    Switching strict protection on for the first time cuts whatever does not use the tunnel, so
+    that waits for a working proxy and for Cage to be gone. What is in force already is never
+    weakened here: if Cage starts later, the user is asked.
+    """
+
+    def __init__(self, level, guard=leak_guard, *, probe=None, cage=None, wanted=None, warn=None,
+                 clock=time.monotonic):
+        self.level, self.guard, self.probe, self.clock = level, guard, probe or net_probe.probe, clock
+        self.cage, self.warn = cage or _cage, warn or (lambda _: None)
+        self.wanted = wanted or (lambda: level)  # What the user wants now, None if it cannot be read.
+        self.held, self.cores, self.checks = None, (), {}
+        self.hold, self.told, self.next_look = None, set(), 0
+
+    def step(self, reason, cores, cage):
+        if self.level == 'normal':
+            # A failed or partial reading changes nothing either way.
+            if cage or reason in ('client', 'core', 'tunnel', 'route', 'multiple', 'uplink'):
+                self.close()  # No tunnel, or Cage needs its own way out. Never cut either.
+            elif reason == 'ready' and cores and cage is False and (self.held is None or cores != self.cores):
+                self.close()
+                self.held, self.cores = self.guard.normal(cores), cores
+        elif self.level in ('strict', 'gate'):
+            self._lasting(reason, cores, cage)
+
+    def _lasting(self, reason, cores, cage):
+        state = self.guard.state()
+        if cage is False:
+            self.told.clear()
+        elif cage and state in LASTING:
+            self._tell('conflict')
+        if reason != 'ready' or not cores:
+            return
+        if state in LASTING and (self.level == 'strict' or state != 'strict'):
+            self.hold = None
+            # Only when the client uses another core, or the gate is no longer wanted.
+            if (state == 'strict') != (self.level == 'strict') or not self.guard.covers(cores):
+                self._apply(cores)
+        else:
+            self.hold = self._conflict(cage)
+            if self.hold == 'cage':
+                self._tell('hold')
+            if self.hold or not self._apply(cores):
+                return
+        if self.guard.state() == 'closed':
+            self.checks = self.guard.checks()
+            if all(self.checks.values()):
+                self.guard.open_gate()
+
+    def _conflict(self, cage):
+        if cage is not False:
+            return 'cage' if cage else 'unknown'
+        now = self.clock()
+        if now < self.next_look:
+            return 'proxy'
+        if self.probe() != 'ok':
+            self.next_look = now + PROBE_EVERY
+            return 'proxy'
+        now = self.cage()  # The reading is some seconds old and the test took a while.
+        return None if now is False else 'cage' if now else 'unknown'
+
+    def _apply(self, cores):
+        if self.wanted() != self.level:
+            return False  # Changed or stopped meanwhile. This reading belongs to the old choice.
+        self.guard.strict(cores, self.level == 'gate')
+        if self.wanted() in ('off', 'normal'):
+            self.guard.release()  # The user gave the network back in that very moment. That counts.
+            return False
+        return True
+
+    def _tell(self, what):
+        if what not in self.told:
+            self.told.add(what)
+            self.warn(what)
+
+    def close(self):
+        if self.held:
+            self.held.close()
+        self.held, self.cores = None, ()
+
+
+_CAGE = r"""
+$found = Get-Process -ErrorAction Stop | Where-Object { $_.ProcessName -match '^claude[\s_-]?cage|^cage$|^haven[\s_-]?cage' }
+if ($found) { 'yes' } else { 'no' }
+"""
+
+
+def _cage():
+    """Is Cage running right now? None when that cannot be told."""
+    import machine_runtime
+    try:
+        return {b'yes': True, b'no': False}.get(machine_runtime.ps(_CAGE).strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+class Inbox(queue.Queue):
+    """Read the counters on the producer, next to the inventory they belong to."""
+
+    def put(self, item):
+        _, data = item
+        if data is None:
+            return super().put(None)
+        cores, cage = set(data.get('ownedCores') or ()), data.get('cage')
+        seen = set(data.get('sessionCores') or ())
+        data, own = own_tunnel(data)
+        cores |= seen - set(data.get('sessionCores') or ())
+        row = diag.capture(data)
+        paths = tuple(sorted(filter(None, map(leak_guard.process_path, cores)))) if row.reason == 'ready' else ()
+        super().put((time.monotonic(), row, frozenset(v2rayn.routed_families(data)),
+                     v2rayn.single_client(data), own, paths, cage))
+
+
+def own_tunnel(data):
+    """With the workbench tunnel up, its core runs beside v2rayN's. It is known, not a rival."""
+    own = any(c.get('own') is True and c.get('state') == 'Up' for c in data.get('cards') or ())
+    owned, cores, apps = (data.get(k) for k in ('ownedCores', 'sessionCores', 'apps'))
+    if own and all(isinstance(x, list) for x in (owned, cores, apps)):
+        other = {a.get('id') for a in apps if a.get('name') == 'sing-box'} & set(cores) - set(owned)
+        if len(other) == 1:
+            data = {**data, 'sessionCores': [i for i in cores if i not in other],
+                    'apps': [a for a in apps if a.get('id') not in other]}
+    return data, own
+
+
+def _produce(inbox, stop):
+    """The reader gives up after a few failures in a row. This service does not."""
+    pause = 5
+    while not stop.is_set():
+        begin = time.monotonic()
+        try:
+            v2rayn.watch.start_worker(v2rayn.watch.FAST, 'fast', inbox, stop, SAMPLE)
+        except Exception:
+            pass
+        pause = 5 if time.monotonic() - begin > 600 else min(300, pause * 2)
+        stop.wait(pause)
+
+
+def _rules_on():
+    answer = v2rayn._powershell(v2rayn._GUARD).split()
+    return answer[:1] == ['guard'] and answer[1:] != ['0', '0']
+
+
+def _reload(pid, own):
+    # The older two-hour window holds the same lock. Never press the button twice for one fault.
+    with v2rayn.recovery_lock(pid) as free:
+        return v2rayn.request_reload(pid, not own) if free else 'busy'
+
+
+def home():
+    import haven_service
+    return haven_service._known(0x26) / 'Claude Haven Recovery'
+
+
+class Files:
+    """Settings, current state and history. Administrators write, everybody may read."""
+
+    def __init__(self, folder):
+        self.folder = folder
+
+    def read(self, name, default):
+        try:
+            data = json.loads((self.folder / name).read_bytes()[:262144])
+            return data if type(data) is type(default) else default
+        except (OSError, ValueError):
+            return default
+
+    def write(self, name, data):
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=self.folder, prefix='.', delete=False) as output:
+                temporary = output.name
+                output.write(json.dumps(data).encode('ascii'))
+            os.replace(temporary, self.folder / name)
+            return True
+        except OSError:  # A reader can hold the old file for a moment, or the disk is full.
+            if temporary:
+                Path(temporary).unlink(missing_ok=True)
+            return False
+
+    def gap(self, start, seconds):
+        self.journal(dict(start=start, cause=GAP_ROW, action='none', seconds=seconds, result='unknown', steps=[]))
+
+    def rows(self):
+        """Every well-formed entry, oldest first. One damaged entry must not hide or stop the rest."""
+        good = []
+        for r in self.read('history.json', []):
+            if (isinstance(r, dict) and r.get('cause') in (*CAUSES, GAP_ROW) and r.get('action') in ACTIONS
+                    and r.get('result') in RESULTS and type(r.get('start')) is int and type(r.get('seconds')) is int):
+                steps = r.get('steps')
+                fine = isinstance(steps, list) and all(
+                    isinstance(x, list) and len(x) == 3 and type(x[0]) is int and x[1] in ACTIONS
+                    and x[2] in (True, False, None) for x in steps)
+                good.append({**{k: r[k] for k in ('start', 'cause', 'action', 'seconds', 'result')},
+                             'steps': steps if fine else []})
+        return good
+
+    def journal(self, outage):
+        rows = self.rows()
+        if rows and rows[-1]['start'] == outage['start'] and GAP_ROW not in (rows[-1]['cause'], outage['cause']):
+            rows.pop()
+        self.write('history.json', (rows + [dict(outage)])[-200:])
+
+
+def _chosen(files):
+    """The settings on record. None when they cannot be read, which is not the same as off."""
+    try:
+        saved = json.loads((files.folder / 'settings.json').read_bytes())
+        mode, protect = saved.get('mode'), saved.get('protect')
+    except FileNotFoundError:
+        return dict(OFF)
+    except (OSError, ValueError, AttributeError):
+        return None
+    return {'mode': mode if mode in MODES else 'off', 'protect': protect if protect in PROTECT else 'off'}
+
+
+def settings(files):
+    return _chosen(files) or dict(OFF)
+
+
+_WARN = {
+    'hold': '断网保护还没有打开。\n\nCage 正在运行，两个不能同时用。没有动 Cage，退出它以后，断网保护会自动打开。',
+    'conflict': 'Cage 正在运行，断网保护也开着，Cage 可能连不上网。\n\n要恢复上网吗？\n\n'
+                '点「是」会关掉断网保护，没走代理的流量会直接联网，网站能看到真实 IP。点「否」什么都不改。',
+    'failed': '没能恢复上网，断网保护可能还开着。请在 Claude Haven 里点「恢复上网」。',
+}
+
+
+def _warner(give_back):
+    def warn(what):
+        def box():
+            from machine_runtime import _box
+            if _box(_WARN[what], 0x134 if what == 'conflict' else 0x40) == 6:
+                give_back.set()
+        Thread(target=box, daemon=True).start()
+    return warn
+
+
+def run(files, stop):
+    chosen = settings(files)
+    if chosen == OFF:
+        return 1
+    for row in files.rows()[-1:]:
+        if row['result'] == 'ongoing':  # Interrupted by a restart.
+            files.journal({**row, 'result': 'unknown'})
+
+    def stopping():
+        return stop.is_set() or (files.folder / 'stop').exists()
+
+    give_back = Event()
+    warn = _warner(give_back)
+    protection = Protection(chosen['protect'], warn=warn,
+                            wanted=lambda: (_chosen(files) or {}).get('protect'))
+    recovery = Recovery(chosen['mode'], probe=net_probe.probe, guard=_rules_on, journal=files.journal, gap=files.gap,
+                        flush=lambda: v2rayn._powershell(v2rayn._FLUSH) == 'cleared',
+                        reload=_reload)
+    inbox = Inbox()
+    Thread(target=_produce, args=(inbox, stop), daemon=True).start()
+    done, written, shown = 0, 0, None
+    while not stopping():
+        try:
+            item = inbox.get(timeout=5)
+        except queue.Empty:
+            item = None
+        if stopping():
+            break  # A reading that arrives after the stop must not switch anything on.
+        if give_back.is_set():
+            give_back.clear()
+            protection.close()
+            protection = Protection('off')
+            chosen['protect'] = 'off'
+            try:
+                _loosen(files, chosen)
+                _released()
+            except Exception:
+                warn('failed')
+            if chosen == OFF:
+                break
+        # Readings taken while a step was still working describe the time before it.
+        if item and item[0] > done:
+            *reading, cores, cage = item
+            # One failed step must not end the watch. The next reading starts over.
+            try:
+                protection.step(reading[1].reason, cores, cage)
+            except Exception:
+                pass
+            try:
+                if chosen['mode'] != 'off':
+                    recovery.step(*reading)
+            except Exception:
+                pass
+            done = time.monotonic()
+            if recovery.valid == item[0]:
+                recovery.valid = done  # A step of our own that took long is not a silence.
+        now = time.monotonic()
+        recovery.idle(now)
+        current = recovery.state, recovery.cause, protection.hold
+        if current != shown or now - written >= 20:
+            # time: this program is alive. seen: the last time it really learned something.
+            seen = None if recovery.valid is None else int(time.time() - (now - recovery.valid))
+            if files.write('state.json', dict(state=current[0], cause=current[1], hold=current[2],
+                                              checks=protection.checks, time=int(time.time()), seen=seen)):
+                shown, written = current, now
+    stop.set()
+    protection.close()
+    return 0
+
+
+def status(files=None):
+    """For the window: what is switched on and what is going on. Needs no special rights."""
+    files = files or Files(home())
+    chosen = settings(files)
+    try:
+        leak = leak_guard.state()
+    except OSError:
+        leak = None  # Could not be read. Never shown as protected.
+    now = files.read('state.json', {})
+    fresh = type(now.get('time')) is int and -5 <= time.time() - now['time'] < 90
+    state, cause, checks = now.get('state'), now.get('cause'), now.get('checks')
+    seen = now.get('seen') if type(now.get('seen')) is int else None
+    if chosen['mode'] == 'off':
+        state, cause = 'off', None
+    elif not fresh or state not in STATES:
+        state, cause = 'stopped', None
+    checks = {k: checks[k] is True for k in leak_guard.CHECKS if k in checks} if fresh and isinstance(checks, dict) else {}
+    return dict(chosen, state=state, cause=cause if cause in CAUSES else None, seen=seen, leak=leak, checks=checks,
+                hold=now.get('hold') if fresh and now.get('hold') in HOLDS else None)
+
+
+def history(files=None):
+    """Outages, newest first: start (Unix time), cause, action (the last one), seconds, result and
+    steps, each [seconds after the start, action, True if it was seen to happen, None if unproven]."""
+    return [r for r in reversed((files or Files(home())).rows()) if r['cause'] != GAP_ROW]
+
+
+def gaps(files=None):
+    """Times without readings, newest first. Not known to be healthy, and not counted as outages."""
+    return [dict(start=r['start'], seconds=r['seconds'])
+            for r in reversed((files or Files(home())).rows()) if r['cause'] == GAP_ROW]
+
+
+TASK = 'ClaudeHavenRecovery'
+RUN = '--recovery-run'
+COMMANDS = {
+    '--recovery-on': {'mode': 'recover'}, '--recovery-watch': {'mode': 'watch'}, '--recovery-off': {'mode': 'off'},
+    '--protect-normal': {'protect': 'normal'}, '--protect-strict': {'protect': 'strict'},
+    '--protect-gate': {'protect': 'gate'}, '--protect-off': {'protect': 'off'}, RUN: None,
+}
+_PROBE = '有程序在联网时，最多每分钟访问一次 example.com，确认网络是通的。'
+_HURRY = '刚出现异常或刚处理过的一两分钟里，每 10 秒访问一次。'
+_LIMIT = '\n\n按分流规则直连的网站，本来就能看到你的真实 IP，这一点不变。\n\n'
+_ASIDE = '发现 Cage 在运行时，它会自己放开。'
+_CLASH = 'Cage 运行时不会打开。打开以后再启动 Cage，会弹窗问你要不要恢复上网。'
+# For the installer, which asks by itself and shows the result. Silent: 0 is done, 1 is not done.
+SETUP = ('--recovery-pause', '--recovery-resume', '--recovery-remove')
+# Switching something off, and giving the network back, never asks.
+_ASK = {
+    '--recovery-on': '开启自动恢复？\n\n以后登录电脑就在后台看着网络。确认断流后，先清域名缓存，'
+                     '还不行就点 v2rayN 自己的「重启服务」，每次至少隔 5 分钟。重启会让网络断几秒。\n\n'
+                     '它不换节点，不改分流，不关断网保护，也不会让流量直连。' + _PROBE + _HURRY,
+    '--recovery-watch': '开启断流记录？\n\n以后登录电脑就在后台看着网络，只记下断流的时间和原因，不做任何操作。' + _PROBE,
+    '--protect-normal': '开启防泄漏？\n\n代理连着时，所有程序都不能绕开虚拟网卡，包括网页里的 WebRTC、IPv6 和发给路由器的'
+                        '域名查询。代理断开后自动放开，不会因此断网。' + _LIMIT + _ASIDE,
+    '--protect-strict': '开启断网保护？\n\n代理一断，整台电脑就断网，不会改走直连。重启后仍然有效，'
+                        '直到你点「恢复上网」。宁可断网也不能露出真实 IP 时才需要它。' + _LIMIT + _CLASH,
+    '--protect-gate': '开启最严格的保护？\n\n每次开机后，要先通过四项检查才能上网。检查没通过，'
+                      '或者代理没打开，整台电脑都没有网，直到你点「恢复上网」。一般不需要它。' + _LIMIT + _CLASH,
+}
+
+
+def _task(exe, action):
+    import machine_runtime
+    record = dict(owner=machine_runtime.windows_haven.current_sid(), nonce=machine_runtime.identity(exe))
+    return machine_runtime.task(exe, record, action, TASK, RUN)
+
+
+def configure(exe, **changes):
+    """Change mode or protect and restart the login task. The caller has already asked the user."""
+    files = Files(home())
+    old = settings(files)
+    new = {**old, **changes}
+    if set(new) != set(OFF) or new['mode'] not in MODES or new['protect'] not in PROTECT:
+        raise ValueError
+    loosen = changes.get('protect') in ('off', 'normal')
+    if loosen:
+        # First of all, so the network is back even if the rest fails, and it stays that way.
+        old = {**old, 'protect': new['protect']}
+        _loosen(files, old)
+    if new == OFF:
+        return remove(exe)
+    files.folder.mkdir(exist_ok=True)
+    try:
+        _stop(exe)
+        if loosen:
+            _released()
+        _start(exe, files, new)
+    except BaseException:
+        # Back to what worked. If even that fails, the old choice stays on record and
+        # status() says that nothing is running. Protection in force is never lifted here.
+        try:
+            _stop(exe)
+            if old['protect'] in ('off', 'normal'):
+                _released()
+            if old == OFF:
+                remove(exe, keep_history=True)
+            else:
+                _start(exe, files, old)
+        except Exception:
+            pass
+        raise
+
+
+def _loosen(files, chosen):
+    """On record first: a background program that is just switching it on looks there again."""
+    saved = not os.path.lexists(files.folder / 'settings.json') or files.write('settings.json', chosen)
+    leak_guard.release()
+    if not saved:
+        raise OSError
+
+
+def _released():
+    """Give the network back again if needed, and believe only what Windows reports."""
+    if leak_guard.state() in LASTING:
+        leak_guard.release()
+        if leak_guard.state() in LASTING:
+            raise OSError
+
+
+def _start(exe, files, chosen):
+    if not files.write('settings.json', chosen):
+        raise OSError
+    _task(exe, 'absent')
+    _task(exe, 'register')
+    _task(exe, 'run')
+
+
+def _stop(exe):
+    """End and remove the task. The settings and the history stay."""
+    from config_snapshot import check_ancestors
+    folder = home()
+    check_ancestors(folder)
+    (folder / 'stop').write_bytes(b'stop')
+    _task(exe, 'remove')
+    for left in (folder / 'state.json', folder / 'stop', *folder.glob('.*')):
+        left.unlink(missing_ok=True)
+
+
+def pause(exe):
+    """Before an update, with the old program: end the task. Settings and protection in force stay."""
+    if os.path.lexists(home()):
+        _stop(exe)
+
+
+def resume(exe):
+    """After an update, or after one that was undone: the saved settings get their task again."""
+    files = Files(home())
+    chosen = _chosen(files)
+    if chosen is None:
+        raise OSError
+    if chosen != OFF:
+        _start(exe, files, chosen)
+
+
+def remove(exe, keep_history=False):
+    """Everything off, and for the uninstaller: open the network, stop the task, keep no files."""
+    folder = home()
+    _loosen(Files(folder), OFF)
+    if os.path.lexists(folder):
+        _stop(exe)
+        (folder / 'settings.json').unlink(missing_ok=True)
+        if not keep_history:
+            (folder / 'history.json').unlink(missing_ok=True)
+        if not any(folder.iterdir()):
+            folder.rmdir()
+    _released()
+
+
+def main(command):
+    if sys.platform != 'win32' or command not in (*COMMANDS, *SETUP):
+        return 1
+    import machine_inventory
+    import machine_runtime
+    import workbench_deploy
+    exe = workbench_deploy.runtime_paths()[1]
+    if command == RUN:
+        return run(Files(home()), Event())
+    if command in SETUP:
+        try:
+            {'--recovery-pause': pause, '--recovery-resume': resume, '--recovery-remove': remove}[command](exe)
+            return 0
+        except Exception:
+            return 1
+    box = machine_runtime._box
+    if command in _ASK:
+        if command.startswith('--protect'):
+            data = machine_inventory.inspect_machine(managed=True)
+            if data['cage'] is not False or data['legacy'] is not False:
+                box('现在不能开启防泄漏，没有做任何改动。\n\nCage 正在运行，或者电脑里还有旧版断网规则，'
+                    '或者没能读到它们的状态。请先退出 Cage、移除旧规则，再试一次。', 0x30)
+                return 2
+        if box(_ASK[command], 0x124) != 6:  # Yes or No, No is the default.
+            return 2
+    try:
+        configure(exe, **COMMANDS[command])
+    except Exception:
+        now = status()
+        box('没有完成，请再试一次。\n\n现在的实际状态：'
+            + leak_guard.STATES.get(now['leak'], '没能读到，不能确定') + '。'
+            + ('后台没有在运行。' if now['mode'] != 'off' and now['state'] == 'stopped' else '')
+            + ('\n\n要上网请点「恢复上网」。' if now['leak'] not in ('off', 'normal') else ''), 0x30)
+        return 1
+    return 0
