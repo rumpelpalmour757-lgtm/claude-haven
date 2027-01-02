@@ -1,0 +1,18 @@
+name: v2rayN explore
+on:
+  push:
+    branches: [claude/network-probe]
+permissions:
+  contents: read
+jobs:
+  explore:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./tools/ci/v2rayn_explore.ps1
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
