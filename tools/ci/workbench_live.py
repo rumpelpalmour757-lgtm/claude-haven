@@ -4,7 +4,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 import time
+import traceback
 
 
 def hosted():
@@ -404,6 +406,15 @@ def machine_tunnel_live(exe):
 $t = Get-ScheduledTask -TaskPath '\' -TaskName ClaudeHavenNetwork; $i = $t | Get-ScheduledTaskInfo
 "state $($t.State) result $($i.LastTaskResult) session $([Diagnostics.Process]::GetCurrentProcess().SessionId) desktop $([Environment]::UserInteractive)"
 ''').decode('ascii', 'replace'), flush=True)
+                # The worker ends without a word. Run it once in here to see why.
+                def loudly():
+                    try:
+                        print('NOTE worker returned', runtime.worker(exe), flush=True)
+                    except BaseException:
+                        traceback.print_exc()
+                trial = threading.Thread(target=loudly, daemon=True)
+                trial.start()
+                trial.join(20)
                 raise
 
         def direct(target, record, action, *rest):
