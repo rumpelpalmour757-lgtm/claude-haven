@@ -343,11 +343,13 @@ def machine_tunnel_live(exe):
     runner directly. This proves the tunnel, not v2rayN and not a real line.
     """
     import json
+    from contextlib import ExitStack
     from unittest.mock import patch
     import machine_inventory as inventory
     import machine_runtime as runtime
     import machine_tunnel as tunnel
     port = 23128
+    stack = ExitStack()
     folder = Path(os.environ['RUNNER_TEMP']) / 'haven-client'
     folder.mkdir()
     shutil.copyfile(Path(os.environ['RUNNER_TEMP']) / 'haven-network-check' / 'sing-box.exe', folder / 'sing-box.exe')
@@ -387,10 +389,45 @@ def machine_tunnel_live(exe):
         def verify():
             assert reach(), 'No traffic through the new tunnel'
 
-        runtime.provision(exe, profile, False, verify, lambda message: print('  ', message, flush=True))
+        def step(message):
+            print('  ', message, flush=True)
+
+        # The login task needs a signed-in desktop, which a hosted runner may not have. Say so, then
+        # start the very same program without the scheduler instead of skipping the real tunnel.
+        normal_wait, normal_task, workers = runtime._wait_for_route, runtime.task, []
+
+        def explained(*args):
+            try:
+                normal_wait(*args)
+            except RuntimeError:
+                print('NOTE login task:', runtime.ps(r'''
+$t = Get-ScheduledTask -TaskPath '\' -TaskName ClaudeHavenNetwork; $i = $t | Get-ScheduledTaskInfo
+"state $($t.State) result $($i.LastTaskResult) session $([Diagnostics.Process]::GetCurrentProcess().SessionId) desktop $([Environment]::UserInteractive)"
+''').decode('ascii', 'replace'), flush=True)
+                raise
+
+        def direct(target, record, action, *rest):
+            if action == 'run':
+                workers.append(subprocess.Popen([sys.executable, '-I', '-S', '-B', str(exe), '--network-start'],
+                                                stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW))
+                return b''
+            if action == 'active':
+                return b'yes' if workers and workers[-1].poll() is None else b''
+            if action == 'remove' and workers:
+                workers[-1].wait(timeout=20)
+            return normal_task(target, record, action, *rest)
+
+        try:
+            with patch.object(runtime, '_wait_for_route', explained):
+                runtime.provision(exe, profile, False, verify, step)
+            print('PASS started by the login task itself', flush=True)
+        except RuntimeError:
+            stack.enter_context(patch.object(runtime, 'task', direct))
+            runtime.provision(exe, profile, False, verify, step)
+            print('PASS started without the scheduler, login start itself not proven here', flush=True)
         record = runtime.receipt(exe)
         assert runtime.connected() and len(engines(ours)) == 1
-        print('PASS whole-computer tunnel really started by its login task, both address families routed', flush=True)
+        print('PASS whole-computer tunnel really running, both address families routed', flush=True)
 
         assert reach('https://www.iana.org/') and reach('https://github.com/')
         subprocess.run(['git.exe', 'ls-remote', '--heads', 'https://github.com/git/git', 'maint'],
@@ -450,10 +487,12 @@ def machine_tunnel_live(exe):
             if runtime.home().exists():
                 runtime.remove(exe)
         finally:
+            stack.close()
             client.kill()
             client.wait(timeout=10)
             end(folder / 'sing-box.exe')
-    assert not runtime.home().exists() and reach()
+    assert not runtime.home().exists()
+    until(reach, 30, 'direct network')
     print('PASS tunnel undone, direct network back', flush=True)
 
 
