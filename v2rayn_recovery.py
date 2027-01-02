@@ -30,7 +30,18 @@ function Request-Reload {
     $instance = Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $expected) -OperationTimeoutSec 3
     $who = Invoke-CimMethod -InputObject $instance -MethodName GetOwnerSid
     if ($who.ReturnValue -ne 0 -or $who.Sid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { return 'owner' }
-    if ($app.MainWindowHandle -eq [IntPtr]::Zero) { return 'hidden' }
+    $shown = $false
+    if ($app.MainWindowHandle -eq [IntPtr]::Zero) {
+        # It sits in the tray. Starting v2rayN a second time shows the window by setting this
+        # event, named after the MD5 of its own path. Set the event, start nothing.
+        $hash = [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$instance.ExecutablePath))
+        $key = -join ($hash | ForEach-Object { $_.ToString('x2') })
+        try { $signal = [Threading.EventWaitHandle]::OpenExisting($key); [void]$signal.Set(); $signal.Dispose() } catch { return 'hidden' }
+        for ($n = 0; $n -lt 24 -and $app.MainWindowHandle -eq [IntPtr]::Zero; $n++) { Start-Sleep -Milliseconds 250; $app.Refresh() }
+        if ($app.MainWindowHandle -eq [IntPtr]::Zero) { return 'hidden' }
+        $shown = $true
+        Start-Sleep -Milliseconds 500
+    }
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     $window = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
@@ -55,6 +66,10 @@ function Request-Reload {
     }
     if ($app.HasExited -or $menu.Current.ProcessId -ne $expected) { return 'changed' }
     $invoke.Invoke()
+    if ($shown) {
+        # Minimise, never close: closing could end some versions.
+        try { $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Minimized') } catch {}
+    }
     return 'requested'
 }
 try { [Console]::Out.WriteLine([string](Request-Reload)) } catch { [Console]::Out.WriteLine('unavailable') }
@@ -87,7 +102,7 @@ def _powershell(code):
         p = subprocess.run([storage.windows_powershell(root), '-NoLogo', '-NoProfile',
                             '-NonInteractive', '-STA', '-Command', code],
                            stdin=subprocess.DEVNULL, capture_output=True, check=True,
-                           cwd=Path(root) / 'System32', timeout=15,
+                           cwd=Path(root) / 'System32', timeout=25,
                            creationflags=subprocess.CREATE_NO_WINDOW)
         result = p.stdout.decode('ascii').strip()
         if result in {'cleared','requested','changed','hidden','toggle','owner','unsupported'} \
