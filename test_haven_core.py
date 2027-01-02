@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import re
 import socket
+import ssl
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -48,7 +49,7 @@ class PictureTests(unittest.TestCase):
         for four in ('tunnel', 'direct', 'blocked', 'none', 'other', 'unknown'):
             for reply in ('answered', 'silent', 'blocked', None):
                 for port in (None, 10808):
-                    for answer in (None, 'closed', 'certificate', 'blocked', 'lookup', 'failed'):
+                    for answer in (None, 'closed', 'certificate', 'unverified', 'blocked', 'lookup', 'failed'):
                         result = core.picture(seen(four, reply=reply), port, answer)
                         self.assertNotEqual(result['level'], 'good', (four, reply, port, answer))
                         self.assertNotEqual(states(result)[3], 'ok')
@@ -84,7 +85,7 @@ class NamesTests(unittest.TestCase):
     def path(self, *servers):
         kinds = {str(i): kind for i, (kind, _) in enumerate(servers)}
         replies = {str(i): reply for i, (_, reply) in enumerate(servers)}
-        with patch.object(core.exit_check, '_servers', lambda: list(kinds)), \
+        with patch.object(core, 'WINDOWS', True), patch.object(core.exit_check, '_servers', lambda: list(kinds)), \
                 patch.object(core.exit_check, 'path', kinds.get), patch.object(core.exit_check, '_ask', replies.get):
             return core.names_path()
 
@@ -96,7 +97,22 @@ class NamesTests(unittest.TestCase):
             self.assertIsNone(self.path(*unclear))
 
 
+    def test_elsewhere_a_router_is_never_contacted(self):
+        with patch.object(core, 'WINDOWS', False), patch.object(core.exit_check, '_servers', lambda: ['192.168.1.1']), \
+                patch.object(core.exit_check, 'path', lambda _: 'direct'), patch.object(core.exit_check, '_ask') as ask:
+            self.assertEqual(core.names_path(), 'direct')
+        ask.assert_not_called()
+
+
 class SiteTests(unittest.TestCase):
+    def test_an_unknown_issuer_accuses_nobody(self):
+        for code, expected in ((20, 'unverified'), (21, 'unverified'), (62, 'certificate'), (18, 'certificate'), (None, 'certificate')):
+            error = ssl.SSLCertVerificationError('x')
+            if code is not None:
+                error.verify_code = code
+            self.assertEqual(core._failure(error), expected)
+        self.assertIsNone(core.picture(seen(), None, 'unverified')['broken'])
+
     def proxy(self, answer):
         """A local proxy that gives one fixed answer and closes."""
         server = socket.create_server(('127.0.0.1', 0))

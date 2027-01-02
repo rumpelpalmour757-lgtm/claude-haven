@@ -72,7 +72,7 @@ def freeze(toolkit, work, mac):
         "--add-data", f"{toolkit / 'workbench.ico'}:.",
         "--add-data", f"{toolkit / 'LICENSE'}:.", "--add-data", f"{toolkit / 'THIRD-PARTY-NOTICES.md'}:.",
     ]
-    for name in ("pywebview", "bottle", "proxy_tools", "typing_extensions",
+    for name in ("pywebview", "bottle", "proxy_tools", "typing_extensions", "truststore",
                  *(("pyobjc-core",) if mac else ("pythonnet", "clr_loader", "cffi"))):
         command.extend(["--copy-metadata", name])  # Their licence texts travel with the application.
     for name in (*COLLECTORS, *(() if mac else ("Manage-WindowsKillSwitch.ps1",))):

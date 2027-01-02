@@ -116,16 +116,25 @@ class State:
 # --- Is the line whole, and if not, where is it broken? --------------------------------------------
 
 def _tls(sock):
-    """A verified certificate proves this really is the site, whatever address the proxy handed out."""
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.load_default_certs()
+    """A verified certificate proves this really is the site, whatever address the proxy handed out.
+
+    Ask the system itself, as its browsers do. Python alone reads only the roots that Windows has already
+    fetched, or an old list on macOS, and would then report a real site as a false one.
+    """
+    try:
+        import truststore
+        context = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except ImportError:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_default_certs()
     with context.wrap_socket(sock, server_hostname=HOST):
         return "ok"
 
 
 def _failure(error):
     if isinstance(error, ssl.SSLCertVerificationError):
-        return "certificate"
+        # 20 and 21: no known issuer. That can be this computer's list, so it accuses nobody.
+        return "unverified" if getattr(error, "verify_code", 0) in (20, 21) else "certificate"
     if isinstance(error, ssl.SSLError):
         return "failed"  # Its own error numbers overlap with the system's.
     codes = {error.errno, getattr(error, "winerror", None)}
@@ -151,7 +160,7 @@ def _lookup():
 
 
 def site(port=None):
-    """ok, closed (nothing listens on the local proxy port), certificate, blocked, lookup or failed."""
+    """ok, closed (nothing listens on the local proxy port), certificate, unverified, blocked, lookup or failed."""
     if port:
         try:
             sock = socket.create_connection(("127.0.0.1", port), WAIT)
@@ -182,7 +191,7 @@ def site(port=None):
                 return _tls(sock)
         except OSError as error:
             result = _failure(error)
-            if result == "certificate":
+            if result in ("certificate", "unverified"):
                 break
     return result
 
@@ -192,12 +201,18 @@ def names_path():
 
     Windows keeps the router's DNS server on the Wi-Fi adapter while a tunnel is up, and may ask it too.
     So ask every configured server: one that answers outside the tunnel is a way around the proxy.
+    Elsewhere the listed servers are the ones in use, so their route is enough. macOS would also ask the
+    person for permission to reach devices on their network.
     """
     servers = exit_check._servers()[:4]
     if not servers:
         return None
+
+    def look(server):
+        kind = exit_check.path(server)
+        return kind, exit_check._ask(server) if WINDOWS or kind == "tunnel" else "answered"
     with ThreadPoolExecutor(len(servers)) as pool:
-        rows = list(pool.map(lambda s: (exit_check.path(s), exit_check._ask(s)), servers))
+        rows = list(pool.map(look, servers))
     inside = [reply for kind, reply in rows if kind == "tunnel"]
     outside = "answered" in [reply for kind, reply in rows if kind != "tunnel"]
     if "answered" in inside:
@@ -238,6 +253,9 @@ def picture(seen, port, result, *, client=None):
         level, broken, title = "warn", "site", "连到的不是真正的网站"
         text = "证书对不上。常见原因是公共 Wi-Fi 还没登录，也可能有软件在中间拦截。先别输入密码。"
         stops["site"] = ["bad", "证书对不上"]
+    elif result == "unverified":
+        level, title = "warn", "网站有回应，但核对不了它的证书"
+        text = "可能是这台电脑的证书列表太旧，也可能有软件在中间检查流量。换浏览器打开几个网站看看。"
     elif mode in ("tunnel", "system"):
         silent = seen.get("reply") == "silent" if mode == "tunnel" else result == "closed"
         answers = seen.get("reply") == "answered" if mode == "tunnel" else result not in (None, "closed")
