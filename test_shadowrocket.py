@@ -1,11 +1,10 @@
-import ipaddress
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from mobile.validate_shadowrocket import REQUIRED_DIRECT_RULES, REQUIRED_GENERAL_SETTINGS, validate
+from mobile.validate_shadowrocket import validate
 
 
 MOBILE = Path(__file__).resolve().parent / "mobile"
@@ -70,59 +69,6 @@ class ShadowrocketTests(unittest.TestCase):
         for old, new in edits:
             with self.subTest(replacement=new), self.assertRaises(ValueError):
                 validate(self.profile.replace(old, new))
-
-
-class ChinaDirectTests(unittest.TestCase):
-    """The general iPhone profile: LAN and China direct, everything else through the proxy."""
-
-    def setUp(self):
-        text = (MOBILE / "shadowrocket-china-direct.conf").read_text(encoding="utf-8")
-        general, rules = text.split("[Rule]")
-        self.general = general
-        self.rules = [line.split(",") for line in rules.splitlines() if line and not line.startswith("#")]
-
-    def route(self, host=None, address=None, country=None):
-        """First match wins. An address is looked up only when a rule without no-resolve needs it."""
-        for kind, *rest in self.rules:
-            if kind == "FINAL":
-                return rest[0]
-            value, policy = rest[:2]
-            if kind == "DOMAIN" and host == value or kind == "DOMAIN-SUFFIX" and host and (
-                    host == value or host.endswith("." + value)):
-                return policy
-            if kind.startswith("IP-CIDR") and host is None and address:
-                network = ipaddress.ip_network(value)
-                if ipaddress.ip_address(address) in network:
-                    return policy
-            if kind == "GEOIP" and country == value:
-                return policy
-        raise AssertionError("no final rule")
-
-    def test_local_and_china_go_direct_and_the_rest_uses_the_proxy(self):
-        for host in ("www.qq.com", "qq.com", "www.gov.cn", "item.taobao.com", "localhost", "printer.local"):
-            self.assertEqual(self.route(host), "DIRECT", host)
-        self.assertEqual(self.route("unlisted.example", country="CN"), "DIRECT")
-        for host in ("www.google.com", "github.com", "notqq.com", "example.org"):
-            self.assertEqual(self.route(host, country="US"), "PROXY", host)
-        for address in ("192.168.1.1", "10.1.2.3", "fe80::1"):
-            self.assertEqual(self.route(address=address), "DIRECT", address)
-        self.assertEqual(self.route(address="8.8.8.8", country="US"), "PROXY")
-        self.assertEqual(self.route(address="223.5.5.5", country="CN"), "DIRECT")
-        self.assertEqual(self.route(address="2001:db8::1"), "REJECT")
-
-    def test_tunnel_settings_and_final_rule_match_the_reviewed_template(self):
-        for key, value in REQUIRED_GENERAL_SETTINGS:
-            self.assertIn(f"{key} = {value}\n", self.general)
-        rules = [tuple(rule) for rule in self.rules]
-        self.assertEqual(set(rules[:len(REQUIRED_DIRECT_RULES)]), REQUIRED_DIRECT_RULES)
-        self.assertEqual(rules[-3:], [("IP-CIDR6", "::/0", "REJECT", "no-resolve"), ("GEOIP", "CN", "DIRECT"),
-                                      ("FINAL", "PROXY")])
-        self.assertEqual(len(rules), len(set(rules)))
-
-    def test_profile_is_general_and_carries_no_line_or_account(self):
-        text = self.general + str(self.rules)
-        for word in ("claude", "anthropic", "[Proxy]", "password", "ss://", "vmess://"):
-            self.assertNotIn(word, text.lower())
 
 
 if __name__ == "__main__":

@@ -103,8 +103,8 @@ def run(args):
     if not installed(tool, serial):
         raise Stop('没有装上。请看手机上的提示，小米等手机要在开发者选项里打开「USB 安装」。')
     adb(tool, 'shell', 'monkey', '-p', PACKAGE, '-c', 'android.intent.category.LAUNCHER', '1', serial=serial)
-    print('已装好并打开 v2rayNG。自带规则是局域网和国内直连，其余走代理。\n'
-          '接下来请在手机上自己导入订阅、选节点、点启动并允许 VPN。用完记得关掉 USB 调试。')
+    print('已装好并打开 v2rayNG。\n'
+          '接下来请在手机上自己导入订阅，扫仓库里的规则二维码，选节点、点启动并允许 VPN。用完记得关掉 USB 调试。')
     return 0
 
 
