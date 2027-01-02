@@ -71,6 +71,7 @@ def freeze(toolkit, work, mac):
         "--icon", toolkit / ("docs/images/logo.png" if mac else "docs/images/logo.ico"), "--add-data", f"{toolkit / 'docs'}:docs",
         "--add-data", f"{toolkit / 'ui'}:ui", "--add-data", f"{toolkit / 'leak-check.html'}:.",
         "--add-data", f"{toolkit / 'workbench.ico'}:.",
+        "--add-data", f"{toolkit / 'config_snapshot.py'}:.",  # Each v2rayN backup takes a copy along to restore itself.
         *(x for name in ("android-v2rayng-claude-routing.json", "android-v2rayng-claude-routing-qr.png",
                          "shadowrocket-local-proxy.conf") for x in ("--add-data", f"{toolkit / 'mobile' / name}:mobile")),
         "--add-data", f"{toolkit / 'LICENSE'}:.", "--add-data", f"{toolkit / 'THIRD-PARTY-NOTICES.md'}:.",
