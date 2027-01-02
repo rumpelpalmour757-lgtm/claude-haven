@@ -303,10 +303,13 @@ if ($nic) {
     runtime.check_paths()
 
 
-def reach(url='https://example.com/'):
+def reach(url='https://example.com/', say=False):
     """An ordinary terminal request. No proxy settings, so only the tunnel can carry it elsewhere."""
-    return subprocess.run(['curl.exe', '--noproxy', '*', '-sS', '-m', '20', '-o', 'NUL', url],
-                          stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30).returncode == 0
+    done = subprocess.run(['curl.exe', '--noproxy', '*', '-sS', '-m', '20', '-o', 'NUL', url],
+                          stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
+    if say and done.returncode:
+        print('NOTE', done.stderr.decode('ascii', 'replace').strip(), flush=True)
+    return done.returncode == 0
 
 
 def until(test, seconds, what):
@@ -389,7 +392,25 @@ def machine_tunnel_live(exe):
                 'tun_count', 'routed', 'uplink', 'proxy', 'network_state')}))
 
         def verify():
-            assert reach(), 'No traffic through the new tunnel'
+            begin = time.monotonic()
+            try:
+                waited = until(lambda: reach(say=True), 30, 'traffic through the new tunnel')
+                print(f'NOTE first page after {waited:.1f} s', flush=True)
+            except AssertionError:
+                print('NOTE no traffic for', round(time.monotonic() - begin), 's', flush=True)
+                for args in (['--noproxy', '*', 'https://1.1.1.1/'], ['-x', f'http://127.0.0.1:{port}', 'https://1.1.1.1/'],
+                             ['-x', f'http://127.0.0.1:{port}', 'https://example.com/']):
+                    result = subprocess.run(['curl.exe', '-sS', '-m', '10', '-o', 'NUL', '-w', '%{http_code} %{time_total}', *args],
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                    print('NOTE', args[-1], 'proxy' if '-x' in args else 'tunnel', result.stdout.decode('ascii', 'replace'), flush=True)
+                print(runtime.ps('''
+Get-DnsClientServerAddress | Where-Object { $_.ServerAddresses } | ForEach-Object { "NOTE dns $($_.InterfaceAlias) $($_.ServerAddresses)" }
+foreach ($server in '172.29.249.2', '1.1.1.1') {
+    $a = Resolve-DnsName example.com -Server $server -Type A -QuickTimeout -ErrorAction SilentlyContinue -ErrorVariable e
+    "NOTE ask $server : $(@($a).Count) answers $e"
+}
+''').decode('ascii', 'replace'), flush=True)
+                raise
 
         def step(message):
             print('  ', message, flush=True)
@@ -433,6 +454,7 @@ $t = Get-ScheduledTask -TaskPath '\' -TaskName ClaudeHavenNetwork; $i = $t | Get
                 runtime.provision(exe, profile, False, verify, step)
             print('PASS started by the login task itself', flush=True)
         except RuntimeError:
+            print('NOTE the login task did not get there, starting the worker directly', flush=True)
             stack.enter_context(patch.object(runtime, 'task', direct))
             runtime.provision(exe, profile, False, verify, step)
             print('PASS started without the scheduler, login start itself not proven here', flush=True)
