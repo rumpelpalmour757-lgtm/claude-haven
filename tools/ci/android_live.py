@@ -227,9 +227,10 @@ class Line:
 
 
 def visit(site):
-    """One ordinary HTTPS request from inside the phone. The answer's status, or None."""
-    answer = shell('curl', '-sS', '-4', '-m', '20', '-o', '/dev/null', '-w', "'%{http_code}'", 'https://' + site, check=False)
-    return answer.strip() if answer.strip() not in ('', '000') else None
+    """One ordinary web request from inside the phone. The answer's status, or None. This system image has no curl."""
+    ask = f"(printf 'GET / HTTP/1.1\\r\\nHost: {site}\\r\\nConnection: close\\r\\n\\r\\n'; sleep 8) | nc -4 -w 12 {site} 80 | head -n 1"
+    answer = re.match(r'HTTP/1\.[01] (\d{3})', shell(ask, check=False))
+    return answer and answer[1]
 
 
 def vpn():
@@ -263,8 +264,8 @@ def connect():
 
 def explain():
     """After a failure: what the phone itself says. Made-up node and names only, nothing of a person."""
-    for command in ('id', 'curl -v -4 -m 8 -o /dev/null https://example.com', 'su 2000 curl -v -4 -m 8 -o /dev/null https://example.com',
-                    'curl -v -4 -m 8 -o /dev/null http://1.1.1.1', 'nc -z -w 4 10.0.2.2 1080; echo line $?',
+    for command in ('id', 'toybox nslookup example.com', 'ping -c 1 -W 4 example.com',
+                    'nc -z -4 -w 4 example.com 80; echo name $?', 'nc -z -w 4 1.1.1.1 80; echo address $?', 'nc -z -w 4 10.0.2.2 1080; echo line $?',
                     'ip rule', 'ip -4 route show table all | head -40',
                     'dumpsys connectivity | grep -i "vpn" | cut -c1-600 | head -8',
                     f'logcat -d --pid=$(pidof {APP}:RunSoLibV2RayDaemon) | tail -60', f'logcat -d --pid=$(pidof {APP}) | tail -30',
