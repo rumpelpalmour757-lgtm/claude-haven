@@ -10,12 +10,8 @@ permissions:
 
 jobs:
   desktop:
-    if: >-
-      github.repository == 'rumpelpalmour757-lgtm/claude-haven' &&
-      ((github.event_name == 'pull_request' && github.event.pull_request.number == 20 &&
-        github.head_ref == 'codex/haven-tun-taipei' &&
-        github.event.pull_request.head.repo.full_name == github.repository) ||
-       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/haven-tun-taipei'))
+    # 别人的 fork 里不跑。
+    if: github.repository == 'rumpelpalmour757-lgtm/claude-haven'
     name: 桌面应用，${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
