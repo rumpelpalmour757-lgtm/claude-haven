@@ -26,6 +26,7 @@ TITLE = 'Claude Haven'
 LOCAL = Path(os.environ['LOCALAPPDATA'])
 CLAUDE = Path.home() / '.local/bin/claude.exe'
 HOSTS = Path(os.environ['SystemRoot']) / 'System32/drivers/etc/hosts'
+TEST_PORT = r'SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
 RUN = r'Software\Microsoft\Windows\CurrentVersion\Run'
 
 
@@ -149,13 +150,19 @@ def window():
 
 def tour(name, **options):
     # The same installed program and a person's own clicks, sent through the web view's test port.
-    env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9333')
-    app = subprocess.Popen([EXE], env=env)
+    # An elevated program, as everything on this runner is, takes it from the machine policy only.
+    with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, TEST_PORT) as key:
+        winreg.SetValueEx(key, EXE.name, 0, winreg.REG_SZ, '--remote-debugging-port=9333')
+    app = subprocess.Popen([EXE])
     try:
         result = subprocess.run(['node', HERE / 'desktop_tour.mjs', name, OUTPUT / 'screens', json.dumps(options)],
                                 timeout=900, stdout=subprocess.PIPE, encoding='utf-8')
         print(result.stdout, flush=True)
-        assert result.returncode == 0, name
+        if result.returncode:
+            screen('tour-failed')
+            print(powershell("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | "
+                             "ForEach-Object CommandLine | Select-Object -First 2"), flush=True)
+            raise AssertionError(name)
         return json.loads(result.stdout.splitlines()[-1])
     finally:
         user = c.WinDLL('user32.dll')
@@ -163,6 +170,7 @@ def tour(name, **options):
         if hwnd := user.FindWindowW(None, TITLE):
             user.PostMessageW(c.c_void_p(hwnd), 0x10, 0, 0)
         app.wait(60)
+        winreg.DeleteKey(winreg.HKEY_LOCAL_MACHINE, TEST_PORT)
 
 
 def startup():

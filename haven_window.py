@@ -190,8 +190,10 @@ def main():
         # Otherwise the taskbar cannot match this window with its shortcut.
         ctypes.WinDLL("shell32.dll").SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p("ClaudeHaven.Workbench"))
     api = Api()
-    api._window = webview.create_window(TITLE, html=document(), js_api=api, width=1100, height=780,
-                                        min_size=(880, 620), background_color="#ffffff")
+    screen = webview.screens[0] if webview.screens else None
+    width, height = (min(1100, screen.width - 40), min(760, screen.height - 90)) if screen else (1100, 760)
+    api._window = webview.create_window(TITLE, html=document(), js_api=api, width=width, height=height,
+                                        min_size=(min(880, width), min(600, height)), background_color="#ffffff")
     watcher = Thread(target=api._watch.run, args=(api._stop,), daemon=True)
     watcher.start()
     try:
