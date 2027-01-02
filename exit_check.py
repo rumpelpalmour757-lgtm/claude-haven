@@ -105,6 +105,13 @@ def _unix_kind(address):
 def path(address):
     """tunnel, direct, other (an adapter we do not know), blocked (by a local firewall), none (no route) or unknown."""
     family = socket.AF_INET6 if ":" in address else socket.AF_INET
+    if sys.platform == "darwin" and ipaddress.ip_address(address).is_private:
+        # macOS asks the person for "local network" permission as soon as a program connects towards the
+        # router, even without sending. The routing table answers the same question silently.
+        try:
+            return _unix_kind(address)
+        except (KeyError, OSError, TypeError, ValueError):
+            return "unknown"
     try:
         # Connecting a UDP socket sends nothing. The system only picks a route, or says there is none.
         with socket.socket(family, socket.SOCK_DGRAM) as sock:

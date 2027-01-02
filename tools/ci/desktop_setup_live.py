@@ -1,0 +1,505 @@
+"""Install, fail, open and remove the real one-file Windows setup on a disposable GitHub runner."""
+import base64
+import ctypes as c
+import hashlib
+import http.client
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import winreg
+import zipfile
+import zlib
+
+HERE = Path(__file__).resolve().parent
+OUTPUT = Path(os.environ['RUNNER_TEMP']) / 'haven-desktop'
+SETUP = OUTPUT / 'Claude-Haven-Setup-windows-x64.exe'
+HALF = OUTPUT / 'half.exe'
+PROGRAMS = Path(os.environ['ProgramFiles'])
+FOLDER = PROGRAMS / 'Claude Haven'
+EXE = FOLDER / 'Claude Haven.exe'
+STATUS = FOLDER / 'state/status.json'
+LINKS = (Path(os.environ['ProgramData']) / 'Microsoft/Windows/Start Menu/Programs/Claude Haven.lnk',
+         Path(os.environ['PUBLIC']) / 'Desktop/Claude Haven.lnk')
+APPS = r'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Claude Haven'
+TITLE = 'Claude Haven'
+LOCAL = Path(os.environ['LOCALAPPDATA'])
+CLAUDE = Path.home() / '.local/bin/claude.exe'
+HOSTS = Path(os.environ['SystemRoot']) / 'System32/drivers/etc/hosts'
+TEST_PORT = r'SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+OLD = ('https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/download/v0.9.0/Claude-Haven-v0.9.0-windows-x64.zip',
+       '51bbf9a7ed2d5e3416df5fcaa6b454b38c4585660ca2e234ec97e825269d9c3b')
+RUN = r'Software\Microsoft\Windows\CurrentVersion\Run'
+
+
+def powershell(script):
+    # The workflow shell is PowerShell 7. Its module path breaks Windows PowerShell.
+    env = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}
+    return subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command',
+                           "$ErrorActionPreference='Stop'; " + script], check=True, timeout=60, env=env,
+                          stdout=subprocess.PIPE).stdout.decode('utf-8', 'replace').strip()
+
+
+def run(exe, expected):
+    result = subprocess.run([exe, '--non-interactive'], capture_output=True, timeout=200)
+    assert result.returncode == expected, (exe.name, result.returncode, expected, result.stderr.decode('utf-8', 'replace'))
+
+
+def listed():
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, APPS, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            return {name: winreg.QueryValueEx(key, name)[0] for name in ('UninstallString', 'DisplayVersion', 'DisplayName')}
+    except FileNotFoundError:
+        return None
+
+
+def absent():
+    assert not FOLDER.exists() and not any(link.exists() for link in LINKS) and listed() is None
+    assert not powershell("Get-ScheduledTask | Where-Object { $_.TaskName -like 'ClaudeHaven*' } | ForEach-Object TaskName")
+    leftovers = [p.name for p in PROGRAMS.iterdir() if p.name.startswith('Haven-')]
+    for name in leftovers:  # Only the uninstaller that was running, queued for the next restart.
+        assert name.endswith('.exe'), name
+        pending = powershell(r"(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager')"
+                             ".PendingFileRenameOperations -join '|'")
+        assert name in pending, name
+        (PROGRAMS / name).unlink()
+
+
+def interrupted(expected):
+    """Run setup while the new background check is stopped as soon as it starts, so it cannot be confirmed."""
+    stop = threading.Event()
+
+    def interfere():
+        while not stop.wait(.2):
+            subprocess.run(['taskkill', '/F', '/IM', EXE.name], capture_output=True)
+    thread = threading.Thread(target=interfere)
+    thread.start()
+    try:
+        run(SETUP, expected)
+    finally:
+        stop.set()
+        thread.join()
+
+
+def break_off(data, entry):
+    """Keep the first half of one packed file valid, then end it with a block that no reader accepts.
+
+    Random damage is not enough: it can still unpack to a full file with wrong contents."""
+    start = entry.header_offset + 30 + sum(int.from_bytes(data[entry.header_offset + i:entry.header_offset + i + 2], 'little')
+                                           for i in (26, 28))
+    whole = zlib.decompress(data[start:start + entry.compress_size], -15)
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    half = packer.compress(whole[:len(whole) // 2]) + packer.flush(zlib.Z_FULL_FLUSH) + b'\x07'
+    assert len(whole) == entry.file_size and len(half) <= entry.compress_size
+    data[start:start + entry.compress_size] = half.ljust(entry.compress_size, b'\xff')
+
+
+def half_setup(name=None):
+    """The same setup, but one file breaks off halfway through the copy, as on a full disk."""
+    data = bytearray(SETUP.read_bytes())
+    end = data.rfind(b'PK\x05\x06') + 22
+    with zipfile.ZipFile(io.BytesIO(data[:end])) as package:
+        entry = package.getinfo(name) if name else max(
+            (i for i in package.infolist() if i.compress_type == zipfile.ZIP_DEFLATED), key=lambda i: i.compress_size)
+    break_off(data, entry)
+    HALF.write_bytes(data)
+    print(f'--- {entry.filename}, {entry.file_size} bytes, breaks off halfway', flush=True)
+
+
+def program():
+    return {str(p.relative_to(FOLDER)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in FOLDER.rglob('*') if p.is_file() and p.parent != STATUS.parent}
+
+
+def half_copied():
+    """An update that stops in the middle of a file leaves the old version whole, startable and with its task."""
+    before, entry = program(), listed()
+    result = subprocess.run([HALF, '--non-interactive'], capture_output=True, timeout=200)
+    print('half a file: code', result.returncode, 'left', sorted(p.name for p in PROGRAMS.iterdir() if 'Haven' in p.name), flush=True)
+    assert result.returncode == 22 and program() == before and listed() == entry and LINKS[0].exists()
+    assert not [p.name for p in PROGRAMS.iterdir() if p.name.startswith('Haven-')]
+    powershell('Start-ScheduledTask -TaskName ClaudeHavenMachineWatch')
+    time.sleep(10)
+    first = fresh_status()
+    time.sleep(28)
+    assert fresh_status() > first
+
+
+def update():
+    """The same file again: a failure puts the old program back, success keeps the person's choices."""
+    choices = LOCAL / 'Claude Haven/state.json'
+    choices.parent.mkdir(exist_ok=True)
+    choices.write_text('{"ready": true, "remind": false}')
+    marker = EXE.stat().st_ino
+    interrupted(25)
+    assert EXE.stat().st_ino == marker and listed() and LINKS[0].exists()
+    powershell('Start-ScheduledTask -TaskName ClaudeHavenMachineWatch')
+    time.sleep(10)
+    fresh_status()
+    half_copied()
+    assert json.loads(choices.read_text()) == {'ready': True, 'remind': False}
+    LINKS[1].unlink()
+    run(SETUP, 0)
+    assert EXE.stat().st_ino != marker and listed() and LINKS[0].exists() and not LINKS[1].exists()
+    assert json.loads(choices.read_text())['remind'] is False
+    assert not [p.name for p in PROGRAMS.iterdir() if p.name.startswith('Haven-')]
+    print('PASS update in place keeps choices, and a failed update puts the old version back', flush=True)
+    run(FOLDER / '卸载.exe', 0)
+    absent()
+    run(SETUP, 0)
+
+
+def update_from_release():
+    """v0.9.0 as published: a failure brings it back, success replaces it without its original archive."""
+    data = urllib.request.urlopen(OLD[0], timeout=60).read()
+    assert hashlib.sha256(data).hexdigest() == OLD[1]
+    folder = OUTPUT / 'v0.9.0'
+    zipfile.ZipFile(io.BytesIO(data)).extractall(folder)
+    installer, = folder.rglob('安装.exe')
+    run(installer, 0)
+    marker = EXE.stat().st_ino
+    interrupted(25)
+    assert EXE.stat().st_ino == marker and listed() is None and LINKS[0].exists()
+    powershell('Start-ScheduledTask -TaskName ClaudeHavenMachineWatch')
+    time.sleep(10)
+    fresh_status()
+    half_copied()
+    run(SETUP, 0)
+    assert EXE.stat().st_ino != marker and listed() and all(link.exists() for link in LINKS)
+    fresh_status()
+    run(FOLDER / '卸载.exe', 0)
+    absent()
+    print('PASS update from the published v0.9.0, and back to it after a failure', flush=True)
+
+
+def failed_install_undoes_itself():
+    interrupted(25)
+    absent()
+    half_setup()
+    run(HALF, 22)
+    absent()
+    print('PASS a failed installation removes everything it added', flush=True)
+
+
+def fresh_status():
+    data = json.loads(STATUS.read_bytes())
+    assert data.keys() == {'network', 'tick', 'time', 'timezone'}
+    return data['tick']
+
+
+def screen(name):
+    from PIL import ImageGrab
+    folder = OUTPUT / 'screens'
+    folder.mkdir(exist_ok=True)
+    image = ImageGrab.grab()
+    image.save(folder / (name + '.png'))
+    # Also in the log, for reviewers who cannot open artifacts. A fresh runner shows no personal data.
+    small = io.BytesIO()
+    image.convert('P', palette=1, colors=64).save(small, 'PNG', optimize=True)
+    print(f'::group::screenshot {name}\n' + base64.encodebytes(small.getvalue()).decode() + '::endgroup::', flush=True)
+
+
+def window():
+    # Open it the way a person does: through the desktop shortcut.
+    user = c.WinDLL('user32.dll')
+    user.FindWindowW.restype = c.c_void_p
+    os.startfile(LINKS[1])
+    deadline = time.monotonic() + 60
+    while not (hwnd := user.FindWindowW(None, TITLE)):
+        assert time.monotonic() < deadline, 'The workbench did not open'
+        time.sleep(.5)
+    user.SetForegroundWindow(c.c_void_p(hwnd))
+    time.sleep(20)  # Let the first local reading finish.
+    screen('window')
+    user.ShowWindow(c.c_void_p(hwnd), 6)  # Minimized: the desktop and taskbar icons stay in view.
+    time.sleep(2)
+    screen('desktop')
+    run(FOLDER / '卸载.exe', 42)  # Never removes files while the window is open.
+    user.PostMessageW(c.c_void_p(hwnd), 0x10, 0, 0)
+    while user.FindWindowW(None, TITLE):
+        assert time.monotonic() < deadline + 60, 'The workbench did not close'
+        time.sleep(.5)
+    print('PASS desktop shortcut opens the window', flush=True)
+
+
+def tour(name, **options):
+    # The same installed program and a person's own clicks, sent through the web view's test port.
+    # An elevated program, as everything on this runner is, takes it from the machine policy only.
+    with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, TEST_PORT) as key:
+        winreg.SetValueEx(key, EXE.name, 0, winreg.REG_SZ, '--remote-debugging-port=9333')
+    app = subprocess.Popen([EXE])
+    try:
+        result = subprocess.run(['node', HERE / 'desktop_tour.mjs', name, OUTPUT / 'screens', json.dumps(options)],
+                                timeout=900, stdout=subprocess.PIPE, encoding='utf-8')
+        print(result.stdout, flush=True)
+        if result.returncode:
+            screen('tour-failed')
+            print(powershell("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | "
+                             "ForEach-Object CommandLine | Select-Object -First 2"), flush=True)
+            raise AssertionError(name)
+        return json.loads(result.stdout.splitlines()[-1])
+    finally:
+        user = c.WinDLL('user32.dll')
+        user.FindWindowW.restype = c.c_void_p
+        if hwnd := user.FindWindowW(None, TITLE):
+            user.PostMessageW(c.c_void_p(hwnd), 0x10, 0, 0)
+        app.wait(60)
+        winreg.DeleteKey(winreg.HKEY_LOCAL_MACHINE, TEST_PORT)
+
+
+def startup():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN) as key:
+            return winreg.QueryValueEx(key, 'Claude Haven')[0]
+    except FileNotFoundError:
+        return None
+
+
+def first_run():
+    """Claude Code from its official address: a failure leaves nothing, then a real installation."""
+    assert not CLAUDE.exists() and not (LOCAL / 'Claude Haven').exists()
+    before = HOSTS.read_bytes()
+    HOSTS.write_bytes(before + b'\r\n127.0.0.1 claude.ai\r\n')
+    try:
+        text = tour('install')['toast']
+    finally:
+        HOSTS.write_bytes(before)
+    assert '没装上' in text and not CLAUDE.exists() and not (Path.home() / '.local/share/claude').exists(), text
+    print('PASS a failed Claude Code installation leaves nothing behind', flush=True)
+    text = tour('install')['toast']
+    assert '装好了' in text, text
+    version = subprocess.run([CLAUDE, '--version'], capture_output=True, check=True, timeout=60).stdout.decode()
+    assert str(CLAUDE.parent).casefold() in powershell("[Environment]::GetEnvironmentVariable('Path','User')").casefold()
+    print('PASS Claude Code installed from the official source:', version.strip(), flush=True)
+
+
+def guards():
+    """Both guards with the names and marks of the real ones, but blocking only an address nobody uses."""
+    names = ['IPv4OtherAddresses', 'IPv6', 'UpstreamOtherTransport', 'UpstreamOtherPorts'] + [
+        'ExceptionProto' + n for n in ('ICMPv4', 'IGMP', 'IPv4Encap', 'IPv6Encap', 'GRE', 'ESP', 'AH', 'SCTP')]
+    powershell("$rule = @{ Direction = 'Outbound'; Action = 'Block'; RemoteAddress = '203.0.113.77' }\n"
+               f"foreach ($name in '{"','".join(names)}') {{ New-NetFirewallRule @rule -Name \"CPPEK-KillSwitch-v1-$name\" "
+               "-DisplayName $name -Group 'CPPEK-KillSwitch-v1' "
+               "-Description 'Cross-platform privacy environment kit: managed uplink guard v1' | Out-Null }\n"
+               "New-NetFirewallRule @rule -Name HavenNamesRule -DisplayName HavenNamesRule -Group 'CPPEK-LanDnsGuard-v1' | Out-Null")
+
+
+def enabled():
+    """(kill switch rules that are on, all of them, the router DNS rule)"""
+    rows = json.loads(powershell("ConvertTo-Json @(Get-NetFirewallRule -Group 'CPPEK-KillSwitch-v1' | "
+                                 "ForEach-Object { [string]$_.Enabled })"))
+    return rows.count('True'), len(rows), powershell('[string](Get-NetFirewallRule -Name HavenNamesRule).Enabled')
+
+
+def pages():
+    settings = LOCAL / 'v2rayN/guiConfigs'
+    settings.mkdir(parents=True)
+    (settings / 'guiNConfig.json').write_text('{"made": "for this test"}')
+    guards()
+    try:
+        seen = tour('pages')
+        assert seen['guard'] == ['开着', '已暂停'], seen
+        assert '已经解除' in seen['release'] and '局域网 DNS 防护是另一项' in seen['release'], seen
+        assert enabled() == (0, 12, 'True'), enabled()
+        text = tour('resume')['toast']
+        assert text == '断线保护已恢复。' and enabled() == (12, 12, 'True'), (text, enabled())
+        powershell("Get-NetFirewallRule -Group 'CPPEK-KillSwitch-v1' | Disable-NetFirewallRule; "
+                   "Remove-NetFirewallRule -Name 'CPPEK-KillSwitch-v1-IPv6'")
+        text = tour('resume')['toast']
+        assert '没有恢复成功' in text and enabled() == (0, 11, 'True'), (text, enabled())
+        print('PASS each protection switch changes only its own rules, and a failure is not called success', flush=True)
+        assert startup() == f'"{EXE}" --boot-check', startup()
+        assert seen['title'] and '正在' not in seen['title'], seen
+        assert '备好了' in seen['backup'] or '已经备份' in seen['backup'], seen
+        assert '全局路由' in seen['phone'], seen
+        (settings / 'guiNConfig.json').write_text('{"made": "damaged"}')
+        text = tour('restore')['toast']
+        assert '已经还原' in text and 'for this test' in (settings / 'guiNConfig.json').read_text(), text
+    finally:
+        powershell("Get-NetFirewallRule -Group 'CPPEK-*' | Remove-NetFirewallRule")
+    subprocess.run([EXE, '--boot-check'], check=True, timeout=120)
+    print('PASS every page, protection release, startup entry, backup and restore', flush=True)
+
+
+class Steady:
+    """One connection that must survive, and the settings that carry it. Setup may touch neither."""
+    SETTINGS = r'''
+Get-NetRoute | Where-Object { $_.State -ne 'Dead' } | Sort-Object InterfaceIndex,DestinationPrefix,NextHop | ForEach-Object { "$($_.InterfaceIndex) $($_.DestinationPrefix) $($_.NextHop) $($_.RouteMetric)" }
+Get-DnsClientServerAddress | ForEach-Object { "$($_.InterfaceIndex) $($_.AddressFamily) $($_.ServerAddresses)" }
+Get-NetFirewallRule | Where-Object { [string]$_.Action -eq 'Block' -and [string]$_.Enabled -eq 'True' } | Sort-Object Name | ForEach-Object Name
+(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings').ProxyEnable
+(Get-TimeZone).Id'''
+
+    def __enter__(self):
+        self.before, self.stop, self.count, self.error = powershell(self.SETTINGS), threading.Event(), 0, None
+        self.link = http.client.HTTPSConnection('example.com', timeout=10)
+        self.link.connect()
+        self.socket = self.link.sock
+        self.thread = threading.Thread(target=self.talk)
+        self.thread.start()
+        return self
+
+    def talk(self):
+        try:
+            while not self.stop.wait(1):
+                self.link.request('HEAD', '/', headers={'Connection': 'keep-alive'})
+                self.link.getresponse().read()
+                assert self.link.sock is self.socket, 'closed'
+                self.count += 1
+        except Exception as error:
+            self.error = repr(error)
+
+    def __exit__(self, kind, *_):
+        self.stop.set()
+        self.thread.join()
+        self.link.close()
+        if kind is None:
+            assert self.error is None and self.count > 5, (self.error, self.count)
+            after = powershell(self.SETTINGS)
+            assert after == self.before, (self.before, after)
+            print(f'PASS one connection stayed open over {self.count} exchanges, settings unchanged', flush=True)
+
+
+def network():
+    """Production profile code against the installed copy, without touching runner traffic."""
+    from unittest.mock import patch
+    import machine_runtime as runtime
+    import workbench_deploy
+    import workbench_live
+    with patch.object(sys, 'frozen', True, create=True), patch.object(sys, 'executable', str(EXE)):
+        assert workbench_deploy.runtime_paths() == (EXE, EXE)
+        workbench_live.network(EXE)
+        runtime.provision(EXE, None, True, None, lambda _: None)
+        try:
+            run(FOLDER / '卸载.exe', 45)
+            assert EXE.exists() and runtime.home().exists()
+        finally:
+            runtime.remove(EXE)
+    print('PASS the uninstaller keeps the program while its network profile is active', flush=True)
+
+
+def account():
+    powershell(r"""
+$bytes = [byte[]]::new(32)
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+$secret = ConvertTo-SecureString ('a9Z!' + [Convert]::ToBase64String($bytes)) -AsPlainText -Force
+$user = New-LocalUser -Name HavenProtected -Password $secret -Description 'Claude Haven dedicated account'
+$group = Get-LocalGroup -SID 'S-1-5-32-545'
+if ($user.SID.Value -notin @(Get-LocalGroupMember -Group $group | ForEach-Object { $_.SID.Value })) {
+    Add-LocalGroupMember -Group $group -Member $user
+}
+""")
+    try:
+        subprocess.run([sys.executable, '-I', '-B', HERE / 'desktop_guard_live.py'], check=True, timeout=300)
+    finally:
+        powershell('Remove-LocalUser -Name HavenProtected')
+
+
+def task():
+    """The logon task as Windows holds it, without the time it was written."""
+    import re
+    return re.sub('<Date>.*?</Date>', '', powershell('Export-ScheduledTask -TaskName ClaudeHavenMachineWatch'))
+
+
+def opens():
+    """Start the installed program the way its shortcut does, and wait for its window."""
+    app = subprocess.Popen([EXE])
+    try:
+        for _ in range(60):
+            title = powershell(f'(Get-Process -Id {app.pid}).MainWindowTitle')
+            if title:
+                return title
+            time.sleep(1)
+        return None
+    finally:
+        app.kill()
+        app.wait()
+
+
+def half(name, code, old):
+    """One broken setup over one old version. Returns what was wrong afterwards."""
+    half_setup(name)
+    mine = {Path.home() / 'Documents/mine.txt': 'my file', LOCAL / 'Claude Haven/state.json': '{"ready": true, "remind": false}'}
+    for path, text in mine.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    before = program(), listed(), task(), [p.exists() for p in LINKS]
+    result = subprocess.run([HALF, '--non-interactive'], capture_output=True, timeout=200)
+    wrong = []
+    if result.returncode != code:
+        wrong.append(f'code {result.returncode}, not {code}')
+    left = [p.name for p in PROGRAMS.iterdir() if p.name.startswith('Haven-')]
+    if left:
+        wrong.append(f'left behind: {left}')
+    try:
+        after = program(), listed(), task(), [p.exists() for p in LINKS]
+        names = ('program files', 'Settings entry', 'logon task', 'shortcuts')
+        wrong += [f'{n} changed' for n, a, b in zip(names, before, after) if a != b]
+        if before[2] != after[2]:
+            import difflib
+            print(*difflib.unified_diff(before[2].splitlines(), after[2].splitlines(), lineterm='', n=0), sep='\n', flush=True)
+        extra = sorted(set(after[0]) - set(before[0]))
+        if extra:
+            wrong.append(f'half files: {extra[:5]}')
+        wrong += [] if all(p.read_text() == t for p, t in mine.items()) else ["the person's files changed"]
+        first = fresh_status()
+        time.sleep(40)
+        if fresh_status() <= first:
+            wrong.append('the background check does not run')
+        title = opens()
+        if not title:
+            wrong.append('the old window does not open')
+        print('window of the old version:', title, flush=True)
+    except (OSError, subprocess.SubprocessError, AssertionError) as error:
+        wrong.append(f'the old version is gone: {type(error).__name__}')
+    print('FAIL' if wrong else 'PASS', f'{old}, {name or "main program"}:', wrong or 'old version whole, starts, task and files kept, nothing left', flush=True)
+    return wrong
+
+
+def clear():
+    """Between two cases on this disposable machine, whatever state the last one left."""
+    import shutil
+    subprocess.run(['taskkill', '/F', '/IM', EXE.name], capture_output=True)
+    powershell("Get-ScheduledTask | Where-Object TaskName -like 'ClaudeHaven*' | Unregister-ScheduledTask -Confirm:$false")
+    time.sleep(3)
+    for folder in [FOLDER, *(p for p in PROGRAMS.iterdir() if p.name.startswith('Haven-'))]:
+        shutil.rmtree(folder, ignore_errors=True)
+    for link in LINKS:
+        link.unlink(missing_ok=True)
+    if listed():
+        winreg.DeleteKeyEx(winreg.HKEY_LOCAL_MACHINE, APPS, winreg.KEY_WOW64_64KEY)
+
+
+def main():
+    """Codex item 15: an update that stops in the middle of a file, for the program and for its two tools."""
+    data = urllib.request.urlopen(OLD[0], timeout=60).read()
+    assert hashlib.sha256(data).hexdigest() == OLD[1]
+    zipfile.ZipFile(io.BytesIO(data)).extractall(OUTPUT / 'v0.9.0')
+    published, = (OUTPUT / 'v0.9.0').rglob('安装.exe')
+    failed = []
+    for old, installer in (('published v0.9.0', published), ('this version', SETUP)):
+        for name, code in ((None, 22), ('专用保护.exe', 23), ('卸载.exe', 23)):
+            run(installer, 0)
+            time.sleep(5)
+            if half(name, code, old):
+                failed.append((old, name))
+            clear()
+    half_setup()
+    result = subprocess.run([HALF, '--non-interactive'], capture_output=True, timeout=200)
+    clean = not FOLDER.exists() and not listed() and not any(p.name.startswith('Haven-') for p in PROGRAMS.iterdir())
+    print('PASS' if clean else 'FAIL', 'first installation: code', result.returncode, 'nothing left' if clean else 'half a folder left', flush=True)
+    print('RESULT', f'{len(failed)} of 6 updates failed', failed, flush=True)
+    assert not failed and clean
+
+
+if __name__ == '__main__':
+    if (sys.platform != 'win32' or not sys.flags.isolated or not __debug__ or
+            os.getenv('GITHUB_ACTIONS') != 'true' or os.getenv('RUNNER_ENVIRONMENT') != 'github-hosted'):
+        raise SystemExit('Disposable hosted Windows runner required')
+    main()
